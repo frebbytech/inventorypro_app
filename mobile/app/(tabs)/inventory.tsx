@@ -15,6 +15,7 @@ import {
   Check,
   FileSpreadsheet,
   History,
+  Keyboard,
   Layers,
   Minus,
   Package,
@@ -25,13 +26,19 @@ import {
 } from "lucide-react-native";
 import { useApiClient } from "@/api/ApiProvider";
 import { useAuth } from "@/api/AuthProvider";
+import {
+  getStoredHidScannerEnabled,
+  setStoredHidScannerEnabled,
+} from "@/api/tokenStorage";
 import { DemoBanner } from "@/components/DemoBanner";
 import { EmptyState } from "@/components/EmptyState";
+import { HidScannerBanner } from "@/components/HidScannerBanner";
 import { InlineErrorBanner } from "@/components/InlineErrorBanner";
 import { LoadingState } from "@/components/LoadingState";
 import { LowStockToast } from "@/components/LowStockToast";
 import { ProductCard } from "@/components/ProductCard";
 import { Button, Card, Input, SegmentedTabs, useToast } from "@/components/ui";
+import { useHidBarcodeScanner } from "@/hooks/useHidBarcodeScanner";
 import { useTheme } from "@/theme";
 import {
   LOW_STOCK_THRESHOLD,
@@ -42,8 +49,25 @@ import {
   normalizeError,
   type NormalizedAppError,
 } from "@/utils/errorHandler";
+import { hapticError, hapticLight, hapticSuccess } from "@/utils/haptics";
 
 const THRESHOLD_PRESETS = [3, 5, 10, 15, 25] as const;
+
+function normalizeCategoryNames(rawCategories: unknown): string[] {
+  if (!Array.isArray(rawCategories)) return [];
+  const seen = new Set<string>();
+  const result: string[] = [];
+  for (const item of rawCategories) {
+    const clean = String(item ?? "").trim();
+    const lower = clean.toLowerCase();
+    if (!clean || lower === "all" || lower === "all categories" || seen.has(lower)) {
+      continue;
+    }
+    seen.add(lower);
+    result.push(clean);
+  }
+  return result;
+}
 
 export default function InventoryScreen() {
   const params = useLocalSearchParams<{ stock?: string }>();
@@ -57,7 +81,7 @@ export default function InventoryScreen() {
   const storeThreshold = store?.stockAlertThreshold || LOW_STOCK_THRESHOLD;
 
   const [query, setQuery] = useState("");
-  const [categories, setCategories] = useState<string[]>(["All"]);
+  const [categories, setCategories] = useState<string[]>([]);
   const [selectedCategory, setSelectedCategory] = useState("All");
   const [stockStatus, setStockStatus] = useState<StockStatusFilter>(
     params.stock === "low_stock" ||
@@ -86,6 +110,12 @@ export default function InventoryScreen() {
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
   const [loadError, setLoadError] = useState<NormalizedAppError | null>(null);
+  const [hidScannerEnabled, setHidScannerEnabled] = useState(false);
+  const [searchFocused, setSearchFocused] = useState(false);
+
+  useEffect(() => {
+    void getStoredHidScannerEnabled().then(setHidScannerEnabled);
+  }, []);
 
   // Sync local threshold if store profile refreshes
   useEffect(() => {
@@ -104,9 +134,18 @@ export default function InventoryScreen() {
     }
   }, [params.stock]);
 
-  useEffect(() => {
-    void api.getCategories().then(setCategories).catch(() => {});
+  const loadCategories = useCallback(async () => {
+    try {
+      const next = await api.getCategories();
+      setCategories(normalizeCategoryNames(next));
+    } catch {
+      // Keep existing category filters; "All Categories" button stays visible
+    }
   }, [api]);
+
+  useEffect(() => {
+    void loadCategories();
+  }, [loadCategories]);
 
   const showLowStockToast = useCallback((force = false) => {
     if (toastDismissedManuallyRef.current && !force) {
@@ -180,17 +219,17 @@ export default function InventoryScreen() {
 
   useFocusEffect(
     useCallback(() => {
-      void api.getCategories().then(setCategories).catch(() => {});
+      void loadCategories();
       void loadProducts(products.length > 0);
-    }, [api, loadProducts]),
+    }, [loadCategories, loadProducts, products.length]),
   );
 
   useEffect(() => {
     if (syncVersion > 0) {
-      void api.getCategories().then(setCategories).catch(() => {});
+      void loadCategories();
       void loadProductsRef.current(true);
     }
-  }, [syncVersion, api]);
+  }, [syncVersion, loadCategories]);
 
   const counts = useMemo(() => {
     let low = 0;
@@ -265,9 +304,11 @@ export default function InventoryScreen() {
         "Threshold update failed",
         normalized.userMessage,
         undefined,
-        normalized.retryable
-          ? { label: "Retry", onPress: () => void applyNewThreshold(clean) }
-          : undefined,
+        normalized.requiresSignIn
+          ? { label: "Sign In", onPress: () => router.push("/sign-in") }
+          : normalized.retryable
+            ? { label: "Retry", onPress: () => void applyNewThreshold(clean) }
+            : undefined,
       );
     } finally {
       setSavingThreshold(false);
@@ -300,6 +341,62 @@ export default function InventoryScreen() {
     setStockStatus("all");
   };
 
+  const handleHidInventoryScan = useCallback(
+    async (rawBarcode: string) => {
+      const code = rawBarcode.trim();
+      if (!code) return;
+      const lower = code.toLowerCase();
+      let matched =
+        products.find((p) => p.barcode.trim().toLowerCase() === lower) ??
+        catalogForCounts.find((p) => p.barcode.trim().toLowerCase() === lower) ??
+        null;
+      if (!matched) {
+        matched = await api.lookupProductByBarcode(code).catch(() => null);
+      }
+
+      if (matched) {
+        void hapticSuccess();
+        toast.success("Product matched", `Opening ${matched.name}`);
+        router.push({
+          pathname: "/product/[id]",
+          params: { id: matched.id },
+        });
+        return;
+      }
+
+      void hapticError();
+      setQuery(code);
+      toast.warning(
+        "Barcode not found",
+        `Filtered inventory for "${code}". Tap Add to register this SKU.`,
+      );
+    },
+    [products, catalogForCounts, api, toast, router],
+  );
+
+  const hidScanner = useHidBarcodeScanner({
+    enabled: hidScannerEnabled,
+    suspended: searchFocused || showThresholdConfig,
+    onScan: (code) => {
+      void handleHidInventoryScan(code);
+    },
+  });
+
+  const handleToggleHidScanner = () => {
+    const next = !hidScannerEnabled;
+    void hapticLight();
+    setHidScannerEnabled(next);
+    void setStoredHidScannerEnabled(next);
+    if (next) {
+      toast.info(
+        "HID Scanner Mode On",
+        "Scan any item with a Bluetooth or USB-C barcode gun to open it.",
+      );
+    }
+  };
+
+  const allCategoriesActive = selectedCategory === "All";
+
   return (
     <SafeAreaView
       edges={["top"]}
@@ -328,6 +425,8 @@ export default function InventoryScreen() {
             <Input
               value={query}
               onChangeText={setQuery}
+              onFocus={() => setSearchFocused(true)}
+              onBlur={() => setSearchFocused(false)}
               placeholder="Search name, category, or barcode..."
               returnKeyType="search"
               autoCapitalize="none"
@@ -347,6 +446,21 @@ export default function InventoryScreen() {
             />
           </View>
           <Button
+            variant={hidScannerEnabled ? "default" : "outline"}
+            size="icon"
+            style={{ height: 44, width: 44 }}
+            accessibilityLabel="Toggle Bluetooth or USB HID barcode scanner mode"
+            leftIcon={
+              <Keyboard
+                size={18}
+                color={
+                  hidScannerEnabled ? colors.primaryForeground : colors.foreground
+                }
+              />
+            }
+            onPress={handleToggleHidScanner}
+          />
+          <Button
             title="Add"
             leftIcon={<Plus size={16} color="#FFFFFF" />}
             onPress={() => router.push("/product/new")}
@@ -365,6 +479,13 @@ export default function InventoryScreen() {
             }
           />
         </View>
+
+        <HidScannerBanner
+          scanner={hidScanner}
+          enabled={hidScannerEnabled}
+          suspended={searchFocused || showThresholdConfig}
+          contextHint="Scan any SKU to inspect stock or restock immediately"
+        />
 
         <SegmentedTabs
           options={stockFilterOptions}
@@ -655,50 +776,90 @@ export default function InventoryScreen() {
           </Card>
         ) : null}
 
-        <ScrollView
-          horizontal
-          showsHorizontalScrollIndicator={false}
-          contentContainerStyle={{ gap: spacing.sm }}
-        >
-          {categories.map((cat) => {
-            const active = selectedCategory === cat;
-            return (
-              <Pressable
-                key={cat}
-                onPress={() => setSelectedCategory(cat)}
-                style={({ pressed }) => [
-                  styles.catChip,
-                  {
-                    borderRadius: radii.full,
-                    borderColor: active ? colors.primary : colors.border,
-                    backgroundColor: active ? colors.primaryTint : colors.card,
-                    paddingHorizontal: spacing.md,
-                    paddingVertical: spacing.xs + 2,
-                    opacity: pressed ? 0.8 : 1,
-                  },
-                ]}
-              >
-                <Text
-                  style={[
-                    typography.caption,
+        {/* Category Filter Bar with Always-Visible "All Categories" Button */}
+        <View style={[styles.categoryFilterBar, { gap: spacing.sm }]}>
+          <Pressable
+            onPress={() => setSelectedCategory("All")}
+            accessibilityRole="button"
+            accessibilityLabel="Show all categories"
+            accessibilityState={{ selected: allCategoriesActive }}
+            style={({ pressed }) => [
+              styles.catChip,
+              {
+                borderRadius: radii.full,
+                borderColor: allCategoriesActive ? colors.primary : colors.border,
+                backgroundColor: allCategoriesActive
+                  ? colors.primaryTint
+                  : colors.card,
+                paddingHorizontal: spacing.md,
+                paddingVertical: spacing.xs + 2,
+                opacity: pressed ? 0.8 : 1,
+              },
+            ]}
+          >
+            <Text
+              style={[
+                typography.caption,
+                {
+                  fontFamily: allCategoriesActive
+                    ? fontFamilies.semibold
+                    : fontFamilies.medium,
+                  color: allCategoriesActive
+                    ? colors.primary
+                    : colors.mutedForeground,
+                },
+              ]}
+            >
+              All Categories
+            </Text>
+          </Pressable>
+
+          <ScrollView
+            horizontal
+            showsHorizontalScrollIndicator={false}
+            style={{ flex: 1 }}
+            contentContainerStyle={{ gap: spacing.sm, paddingRight: spacing.xs }}
+          >
+            {categories.map((cat) => {
+              const active = selectedCategory === cat;
+              return (
+                <Pressable
+                  key={cat}
+                  onPress={() => setSelectedCategory(cat)}
+                  accessibilityRole="button"
+                  accessibilityState={{ selected: active }}
+                  style={({ pressed }) => [
+                    styles.catChip,
                     {
-                      fontFamily: active
-                        ? fontFamilies.semibold
-                        : fontFamilies.medium,
-                      color: active ? colors.primary : colors.mutedForeground,
+                      borderRadius: radii.full,
+                      borderColor: active ? colors.primary : colors.border,
+                      backgroundColor: active ? colors.primaryTint : colors.card,
+                      paddingHorizontal: spacing.md,
+                      paddingVertical: spacing.xs + 2,
+                      opacity: pressed ? 0.8 : 1,
                     },
                   ]}
                 >
-                  {cat}
-                </Text>
-              </Pressable>
-            );
-          })}
-        </ScrollView>
-      </View>
+                  <Text
+                    style={[
+                      typography.caption,
+                      {
+                        fontFamily: active
+                          ? fontFamilies.semibold
+                          : fontFamilies.medium,
+                        color: active ? colors.primary : colors.mutedForeground,
+                      },
+                    ]}
+                  >
+                    {cat}
+                  </Text>
+                </Pressable>
+              );
+            })}
+          </ScrollView>
+        </View>
 
-      {loadError ? (
-        <View style={{ paddingHorizontal: spacing.base, paddingBottom: spacing.sm }}>
+        {loadError ? (
           <InlineErrorBanner
             message={loadError.userMessage}
             category={loadError.category}
@@ -709,9 +870,10 @@ export default function InventoryScreen() {
                 ? () => router.replace("/sign-in")
                 : undefined
             }
+            onDismiss={() => setLoadError(null)}
           />
-        </View>
-      ) : null}
+        ) : null}
+      </View>
 
       {loading && products.length === 0 ? (
         <LoadingState message="Loading product catalog..." />
@@ -730,6 +892,7 @@ export default function InventoryScreen() {
               refreshing={refreshing}
               onRefresh={() => {
                 toastDismissedManuallyRef.current = false;
+                void loadCategories();
                 void loadProducts(true);
               }}
               tintColor={colors.primary}
@@ -838,6 +1001,10 @@ const styles = StyleSheet.create({
   },
   presetChip: {
     borderWidth: 1,
+  },
+  categoryFilterBar: {
+    flexDirection: "row",
+    alignItems: "center",
   },
   catChip: {
     borderWidth: 1,

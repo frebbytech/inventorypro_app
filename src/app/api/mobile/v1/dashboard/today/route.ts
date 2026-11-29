@@ -1,8 +1,11 @@
 import { NextResponse } from "next/server";
 import db from "@/db/knex";
 import {
+  getLocalDayBoundsUtc,
   getTenantStoreProfile,
   parseSaleDetails,
+  parseTzOffsetMinutes,
+  parseUtcTimestamp,
   withMobileAuth,
 } from "@/lib/mobile-api";
 
@@ -13,19 +16,25 @@ export async function GET(req: Request) {
     const store = await getTenantStoreProfile(tenantId, session);
     const defaultThreshold = Math.max(1, store.stockAlertThreshold || 5);
 
-    const now = new Date();
-    const todayStart = new Date(
-      now.getFullYear(),
-      now.getMonth(),
-      now.getDate(),
+    const url = new URL(req.url);
+    const tzOffsetMinutes = parseTzOffsetMinutes(
+      url.searchParams.get("tzOffsetMinutes"),
     );
+    const bounds = getLocalDayBoundsUtc(tzOffsetMinutes);
+    const todayStart = bounds.start;
+    const todayEnd = bounds.end;
     const yesterdayStart = new Date(todayStart.getTime() - 24 * 60 * 60 * 1000);
+    const floorDateStr = new Date(
+      yesterdayStart.getTime() - 24 * 60 * 60 * 1000,
+    )
+      .toISOString()
+      .slice(0, 10);
 
     const [salesRows, products] = await Promise.all([
       db("sales")
         .where("tenant_id", tenantId)
-        .where("date", ">=", yesterdayStart.toISOString())
-        .select("total_amount", "status", "details", "date"),
+        .whereRaw("substr(COALESCE(date, created_at), 1, 10) >= ?", [floorDateStr])
+        .select("total_amount", "status", "details", "date", "created_at"),
       db("v_product_catalog")
         .where("tenant_id", tenantId)
         .select(
@@ -50,9 +59,10 @@ export async function GET(req: Request) {
       const isRefunded = s.status === "failed" || Boolean(details.refunded);
       if (isRefunded || s.status !== "completed") continue;
 
-      const d = new Date(s.date);
+      const d = parseUtcTimestamp(s.date || s.created_at);
+      if (!d) continue;
       const amt = Number(s.total_amount ?? 0);
-      if (d >= todayStart) {
+      if (d >= todayStart && d <= todayEnd) {
         todayRevenue += amt;
         todayOrders += 1;
       } else if (d >= yesterdayStart && d < todayStart) {

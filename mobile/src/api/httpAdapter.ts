@@ -286,6 +286,17 @@ export class HttpApiClient implements AuthenticatedApiClient {
           retryable: false,
         });
       }
+      if (
+        typeof err?.message === "string" &&
+        /FormDataPart|Unsupported\s+FormData/i.test(err.message)
+      ) {
+        logDevError(`HttpApiClient.request:${path}`, err);
+        throw new ApiError(
+          "Unable to prepare this upload payload. Please try again or pick another file.",
+          400,
+          { category: "validation", code: "BAD_REQUEST", retryable: false },
+        );
+      }
       logDevError(`HttpApiClient.network:${path}`, err);
       throw new ApiError(
         "Couldn't reach the store server. Check your internet connection and try again.",
@@ -376,6 +387,153 @@ export class HttpApiClient implements AuthenticatedApiClient {
     }
 
     return payload as T;
+  }
+
+  private uploadMultipartViaXhr<T>(
+    path: string,
+    formData: FormData,
+    options?: { timeoutMs?: number; skipAuthCheck?: boolean },
+  ): Promise<T> {
+    const resolvedBase = this.getResolvedBaseUrl();
+    const token = this.config.getAccessToken();
+    const timeoutMs = options?.timeoutMs ?? 45000;
+    const url = `${resolvedBase}${path}`;
+
+    return new Promise<T>((resolve, reject) => {
+      const xhr = new XMLHttpRequest();
+      xhr.open("POST", url);
+      xhr.timeout = timeoutMs;
+      xhr.setRequestHeader("Accept", "application/json");
+      if (token) {
+        xhr.setRequestHeader("Authorization", `Bearer ${token}`);
+      }
+
+      xhr.onload = () => {
+        const status = xhr.status || 0;
+        if (status === 401 && !options?.skipAuthCheck) {
+          this.config.onUnauthorized?.();
+        }
+        if (status === 204) {
+          resolve(undefined as T);
+          return;
+        }
+
+        const rawText = typeof xhr.responseText === "string" ? xhr.responseText : "";
+        let payload: unknown = null;
+        let parsedJson = false;
+        if (rawText.trim()) {
+          try {
+            payload = JSON.parse(rawText);
+            parsedJson = true;
+          } catch {
+            payload = null;
+          }
+        }
+
+        if (status < 200 || status >= 300) {
+          const serverErrorText =
+            payload &&
+            typeof payload === "object" &&
+            "error" in payload &&
+            typeof (payload as { error?: unknown }).error === "string"
+              ? (payload as { error: string }).error
+              : undefined;
+          const serverCode =
+            payload &&
+            typeof payload === "object" &&
+            "code" in payload &&
+            typeof (payload as { code?: unknown }).code === "string"
+              ? (payload as { code: string }).code
+              : undefined;
+
+          if (status >= 500 || (!parsedJson && rawText.trim().length > 0)) {
+            logDevError(`HttpApiClient.xhrHttp:${status}:${path}`, {
+              status,
+              code: serverCode,
+              body: serverErrorText ?? rawText.slice(0, 240),
+            });
+          }
+
+          const normalized = normalizeError(
+            serverErrorText ?? `HTTP ${status}`,
+            { status, code: serverCode, silent: true },
+          );
+          reject(
+            new ApiError(normalized.userMessage, status, {
+              category: normalized.category,
+              code: normalized.code,
+              retryable: normalized.retryable,
+              requiresSignIn:
+                status === 401 && !options?.skipAuthCheck
+                  ? true
+                  : normalized.requiresSignIn,
+            }),
+          );
+          return;
+        }
+
+        if (rawText.trim() && !parsedJson) {
+          logDevError(`HttpApiClient.xhrInvalidJson:${path}`, rawText.slice(0, 240));
+          reject(
+            new ApiError(
+              "Received an unexpected response from the server. Check your connection and try again.",
+              status || 502,
+              { category: "server", code: "SERVICE_UNAVAILABLE", retryable: true },
+            ),
+          );
+          return;
+        }
+
+        resolve(payload as T);
+      };
+
+      xhr.ontimeout = () => {
+        logDevError(`HttpApiClient.xhrTimeout:${path}`, "Upload timed out");
+        reject(
+          new ApiError(
+            "The server took too long to respond. Check your connection and try again.",
+            408,
+            { category: "timeout", code: "TIMEOUT", retryable: true },
+          ),
+        );
+      };
+
+      xhr.onerror = () => {
+        logDevError(
+          `HttpApiClient.xhrNetwork:${path}`,
+          `status=${xhr.status || 0}`,
+        );
+        reject(
+          new ApiError(
+            "Couldn't reach the store server. Check your internet connection and try again.",
+            0,
+            { category: "network", code: "NETWORK_ERROR", retryable: true },
+          ),
+        );
+      };
+
+      xhr.onabort = () => {
+        reject(
+          new ApiError("Request cancelled.", 499, {
+            category: "unknown",
+            retryable: false,
+          }),
+        );
+      };
+
+      try {
+        xhr.send(formData as unknown as Document);
+      } catch (sendErr) {
+        logDevError(`HttpApiClient.xhrSend:${path}`, sendErr);
+        reject(
+          new ApiError(
+            "Unable to upload this photo. Please choose another image and try again.",
+            400,
+            { category: "validation", code: "BAD_REQUEST", retryable: false },
+          ),
+        );
+      }
+    });
   }
 
   async checkHealth(baseUrlOverride?: string): Promise<boolean> {
@@ -542,11 +700,21 @@ export class HttpApiClient implements AuthenticatedApiClient {
   }
 
   getTodayDashboard(): Promise<TodayDashboardData> {
-    return this.request<TodayDashboardData>("/api/mobile/v1/dashboard/today");
+    const tzOffsetMinutes = new Date().getTimezoneOffset();
+    return this.request<TodayDashboardData>(
+      `/api/mobile/v1/dashboard/today?tzOffsetMinutes=${encodeURIComponent(String(tzOffsetMinutes))}`,
+    );
   }
 
-  getCategories(): Promise<string[]> {
-    return this.request<string[]>("/api/mobile/v1/categories");
+  async getCategories(): Promise<string[]> {
+    const rows = await this.request<string[]>("/api/mobile/v1/categories");
+    const clean = (Array.isArray(rows) ? rows : [])
+      .map((c) => String(c || "").trim())
+      .filter((c) => {
+        const lower = c.toLowerCase();
+        return Boolean(c) && lower !== "all" && lower !== "all categories";
+      });
+    return ["All", ...clean];
   }
 
   getCategoryDetails(query?: string): Promise<CategoryItem[]> {
@@ -665,21 +833,49 @@ export class HttpApiClient implements AuthenticatedApiClient {
           ? new File([blob], meta.fileName, { type: resolvedType })
           : blob;
       formData.append("file", webFile);
-    } else {
-      formData.append("file", {
-        uri: trimmed,
-        name: meta.fileName,
-        type: meta.mimeType,
-      } as unknown as Blob);
+
+      const res = await this.request<{
+        success?: boolean;
+        downloadURL?: string;
+      }>("/api/upload", {
+        method: "POST",
+        body: formData,
+        timeoutMs: 45000,
+      });
+
+      if (!res?.downloadURL) {
+        throw new ApiError(
+          "Photo upload did not complete. Please try again.",
+          502,
+          { category: "server", retryable: true },
+        );
+      }
+      return res.downloadURL;
     }
 
-    const res = await this.request<{
-      success?: boolean;
-      downloadURL?: string;
-    }>("/api/upload", {
-      method: "POST",
-      body: formData,
-    });
+    const nativeUri = trimmed.startsWith("/") ? `file://${trimmed}` : trimmed;
+    formData.append("file", {
+      uri: nativeUri,
+      name: meta.fileName,
+      type: meta.mimeType,
+    } as unknown as Blob);
+
+    // Use React Native XMLHttpRequest on iOS/Android because Expo SDK 58 fetch() rejects
+    // native `{ uri, name, type }` FormData parts with `Unsupported FormDataPart implementation`.
+    const res =
+      typeof XMLHttpRequest !== "undefined"
+        ? await this.uploadMultipartViaXhr<{
+            success?: boolean;
+            downloadURL?: string;
+          }>("/api/upload", formData, { timeoutMs: 45000 })
+        : await this.request<{
+            success?: boolean;
+            downloadURL?: string;
+          }>("/api/upload", {
+            method: "POST",
+            body: formData,
+            timeoutMs: 45000,
+          });
 
     if (!res?.downloadURL) {
       throw new ApiError(
@@ -758,6 +954,7 @@ export class HttpApiClient implements AuthenticatedApiClient {
     if (params?.dateRange && params.dateRange !== "all") {
       qs.set("dateRange", params.dateRange);
     }
+    qs.set("tzOffsetMinutes", String(new Date().getTimezoneOffset()));
     const suffix = qs.toString() ? `?${qs.toString()}` : "";
     return this.request<SaleTransactionSummary[]>(`/api/mobile/v1/sales${suffix}`);
   }
@@ -796,8 +993,9 @@ export class HttpApiClient implements AuthenticatedApiClient {
   }
 
   getSalesReport(dateRange: SalesDateRange = "30d"): Promise<SalesReportData> {
+    const tzOffsetMinutes = new Date().getTimezoneOffset();
     return this.request<SalesReportData>(
-      `/api/mobile/v1/sales/report?range=${encodeURIComponent(dateRange)}`,
+      `/api/mobile/v1/sales/report?range=${encodeURIComponent(dateRange)}&tzOffsetMinutes=${encodeURIComponent(String(tzOffsetMinutes))}`,
     );
   }
 
@@ -938,7 +1136,10 @@ export class HttpApiClient implements AuthenticatedApiClient {
   }
 
   getDailyReport(date?: string): Promise<DailyReportData> {
-    const suffix = date?.trim() ? `?date=${encodeURIComponent(date.trim())}` : "";
+    const qs = new URLSearchParams();
+    if (date?.trim()) qs.set("date", date.trim());
+    qs.set("tzOffsetMinutes", String(new Date().getTimezoneOffset()));
+    const suffix = qs.toString() ? `?${qs.toString()}` : "";
     return this.request<DailyReportData>(`/api/mobile/v1/reports/daily${suffix}`);
   }
 

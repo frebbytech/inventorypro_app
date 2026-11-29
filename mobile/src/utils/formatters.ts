@@ -30,10 +30,27 @@ export function formatNumber(value: number | null | undefined): string {
   }
 }
 
+export function parseUtcTimestamp(raw: string | null | undefined): Date | null {
+  if (!raw) return null;
+  const trimmed = raw.trim();
+  if (!trimmed) return null;
+
+  let candidate = trimmed;
+  if (/^\d{4}-\d{2}-\d{2}$/.test(trimmed)) {
+    candidate = `${trimmed}T00:00:00.000Z`;
+  } else if (/^\d{4}-\d{2}-\d{2} \d{2}:\d{2}(:\d{2}(\.\d+)?)?$/.test(trimmed)) {
+    candidate = `${trimmed.replace(" ", "T")}Z`;
+  } else if (/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(:\d{2}(\.\d+)?)?$/.test(trimmed)) {
+    candidate = `${trimmed}Z`;
+  }
+
+  const date = new Date(candidate);
+  return Number.isNaN(date.getTime()) ? null : date;
+}
+
 export function formatDateTime(isoString: string | null | undefined): string {
-  if (!isoString) return "—";
-  const date = new Date(isoString);
-  if (Number.isNaN(date.getTime())) return "—";
+  const date = parseUtcTimestamp(isoString);
+  if (!date) return "—";
 
   try {
     return new Intl.DateTimeFormat("en-GH", {
@@ -49,9 +66,8 @@ export function formatDateTime(isoString: string | null | undefined): string {
 }
 
 export function formatTimeOnly(isoString: string | null | undefined): string {
-  if (!isoString) return "—";
-  const date = new Date(isoString);
-  if (Number.isNaN(date.getTime())) return "—";
+  const date = parseUtcTimestamp(isoString);
+  if (!date) return "—";
 
   try {
     return new Intl.DateTimeFormat("en-GH", {

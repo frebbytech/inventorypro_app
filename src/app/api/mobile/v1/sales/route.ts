@@ -13,7 +13,10 @@ import {
   getSaleReceiptDetailDto,
   getTenantStoreProfile,
   HttpStatusError,
+  normalizeUtcTimestamp,
   parseSaleDetails,
+  parseTzOffsetMinutes,
+  parseUtcTimestamp,
   withMobileAuth,
 } from "@/lib/mobile-api";
 import { dispatchExpoPushNotifications } from "@/lib/pushNotifications";
@@ -33,8 +36,13 @@ export async function GET(req: Request) {
       | "7d"
       | "30d"
       | "all";
+    const tzOffsetMinutes = parseTzOffsetMinutes(
+      url.searchParams.get("tzOffsetMinutes"),
+    );
 
-    const startIso = getDateRangeStartIso(dateRange);
+    const startIso = getDateRangeStartIso(dateRange, tzOffsetMinutes);
+    const startMs = startIso ? new Date(startIso).getTime() : null;
+
     let query = db("sales as s")
       .leftJoin("customers as c", "s.customer_id", "c.id")
       .leftJoin("users as u", "s.user_id", "u.id")
@@ -45,17 +53,31 @@ export async function GET(req: Request) {
         "c.phonenumber as customer_phone",
         "u.username as cashier_name",
       )
-      .orderBy("s.date", "desc")
+      .orderByRaw("REPLACE(substr(COALESCE(s.date, s.created_at), 1, 19), ' ', 'T') DESC")
       .limit(250);
 
-    if (startIso) {
-      query = query.where("s.date", ">=", startIso);
+    if (startMs !== null) {
+      const floorDate = new Date(startMs - 24 * 60 * 60 * 1000)
+        .toISOString()
+        .slice(0, 10);
+      query = query.whereRaw(
+        "substr(COALESCE(s.date, s.created_at), 1, 10) >= ?",
+        [floorDate],
+      );
     }
     if (paymentMode && paymentMode !== "all") {
       query = query.where("s.payment_mode", paymentMode);
     }
 
-    const salesRows = await query;
+    const rawSalesRows = await query;
+    const salesRows =
+      startMs !== null
+        ? rawSalesRows.filter((s: any) => {
+            const parsed = parseUtcTimestamp(s.date || s.created_at);
+            return parsed ? parsed.getTime() >= startMs : false;
+          })
+        : rawSalesRows;
+
     const saleIds = salesRows.map((s: any) => s.id);
     const itemCounts = new Map<string, number>();
     if (saleIds.length > 0) {
@@ -86,7 +108,7 @@ export async function GET(req: Request) {
           customerName: String(s.customer_name || "Walk-in Customer"),
           customerPhone: s.customer_phone || undefined,
           cashierName: String(s.cashier_name || "Staff"),
-          saleDate: String(s.date || s.created_at || new Date().toISOString()),
+          saleDate: normalizeUtcTimestamp(s.date || s.created_at),
           totalAmount,
           amountPaid: Number(details.amountPaid ?? totalAmount),
           discount: Number(details.discountAmount ?? 0),

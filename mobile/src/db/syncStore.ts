@@ -42,6 +42,24 @@ export interface LocalDataSummary {
   hasData: boolean;
 }
 
+function normalizeUtcTimestamp(raw: unknown, fallbackIso: string): string {
+  if (typeof raw !== "string") return fallbackIso;
+  const trimmed = raw.trim();
+  if (!trimmed) return fallbackIso;
+
+  let candidate = trimmed;
+  if (/^\d{4}-\d{2}-\d{2}$/.test(trimmed)) {
+    candidate = `${trimmed}T00:00:00.000Z`;
+  } else if (/^\d{4}-\d{2}-\d{2} \d{2}:\d{2}(:\d{2}(\.\d+)?)?$/.test(trimmed)) {
+    candidate = `${trimmed.replace(" ", "T")}Z`;
+  } else if (/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(:\d{2}(\.\d+)?)?$/.test(trimmed)) {
+    candidate = `${trimmed}Z`;
+  }
+
+  const parsed = new Date(candidate);
+  return Number.isNaN(parsed.getTime()) ? fallbackIso : parsed.toISOString();
+}
+
 export function getLocalDataSummary(db: ExpoSqliteDrizzleDb): LocalDataSummary {
   const cats = db.select({ id: productCategories.id }).from(productCategories).all();
   const prods = db.select({ id: products.id }).from(products).all();
@@ -545,6 +563,7 @@ export function replaceLocalSnapshotWithCloud(
     const knownSaleIds = new Set<string>();
     const usedReceipts = new Set<string>();
     for (const s of snapshot.sales) {
+      const normalizedSaleDate = normalizeUtcTimestamp(s.saleDate, nowIso);
       let custId = s.customerId;
       if (!custId || !knownCustomerIds.has(custId)) {
         custId = `cust-fallback-${custId || generateId("c")}`;
@@ -556,7 +575,7 @@ export function replaceLocalSnapshotWithCloud(
               userId: ownerId,
               name: s.customerName || "Walk-in Customer",
               phonenumber: s.customerPhone ?? null,
-              createdAt: s.saleDate || nowIso,
+              createdAt: normalizedSaleDate,
               updatedAt: nowIso,
             })
             .run();
@@ -578,7 +597,7 @@ export function replaceLocalSnapshotWithCloud(
           customerId: custId,
           userId: saleUserId,
           receiptNumber,
-          date: s.saleDate || nowIso,
+          date: normalizedSaleDate,
           details: s.notes || "",
           totalAmount: Math.max(0, Number(s.totalAmount) || 0),
           discountAmount: Math.max(0, Number(s.discountAmount) || 0),
@@ -590,7 +609,7 @@ export function replaceLocalSnapshotWithCloud(
           status: (["pending", "completed", "failed", "refunded"].includes(s.status)
             ? s.status
             : "completed") as SaleStatus,
-          createdAt: s.saleDate || nowIso,
+          createdAt: normalizedSaleDate,
           updatedAt: nowIso,
         })
         .run();
@@ -1369,6 +1388,7 @@ function upsertSaleTx(
 ): boolean {
   const id = String(rec.id || "").trim();
   if (!id) return false;
+  const normalizedSaleDate = normalizeUtcTimestamp(rec.saleDate, nowIso);
 
   let customerId = typeof rec.customerId === "string" ? rec.customerId.trim() : "";
   if (customerId) {
@@ -1386,7 +1406,7 @@ function upsertSaleTx(
           name: String(rec.customerName || "Walk-in Customer"),
           phonenumber:
             typeof rec.customerPhone === "string" ? rec.customerPhone : null,
-          createdAt: String(rec.saleDate || nowIso),
+          createdAt: normalizedSaleDate,
           updatedAt: nowIso,
         })
         .run();
@@ -1407,7 +1427,7 @@ function upsertSaleTx(
           name: String(rec.customerName || "Walk-in Customer"),
           phonenumber:
             typeof rec.customerPhone === "string" ? rec.customerPhone : null,
-          createdAt: String(rec.saleDate || nowIso),
+          createdAt: normalizedSaleDate,
           updatedAt: nowIso,
         })
         .run();
@@ -1451,7 +1471,7 @@ function upsertSaleTx(
     customerId,
     userId: saleUserId,
     receiptNumber,
-    date: String(rec.saleDate || nowIso),
+    date: normalizedSaleDate,
     details: typeof rec.notes === "string" ? rec.notes : "",
     totalAmount: Math.max(0, Number(rec.totalAmount ?? 0) || 0),
     discountAmount: Math.max(0, Number(rec.discountAmount ?? 0) || 0),
@@ -1476,7 +1496,7 @@ function upsertSaleTx(
       .values({
         id,
         ...values,
-        createdAt: String(rec.saleDate || nowIso),
+        createdAt: normalizedSaleDate,
       })
       .run();
   }
@@ -1502,7 +1522,7 @@ function upsertSaleTx(
           productId,
           quantity: Math.max(0, Math.trunc(Number(it.quantity ?? 0) || 0)),
           unitPrice: Math.max(0, Number(it.unitPrice ?? 0) || 0),
-          createdAt: String(rec.saleDate || nowIso),
+          createdAt: normalizedSaleDate,
           updatedAt: nowIso,
         })
         .run();

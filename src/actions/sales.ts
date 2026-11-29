@@ -155,6 +155,8 @@ export async function createProductSales(
           user_id: currentUser.id,
           name: sales.customer.name,
           phonenumber: sales.customer?.phonenumber || null,
+          created_at: nowIso,
+          updated_at: nowIso,
         });
       }
 
@@ -168,10 +170,13 @@ export async function createProductSales(
         customer_id: customerId,
         user_id: currentUser.id,
         receipt_number: receiptNo,
+        date: nowIso,
         details: JSON.stringify(sales.details ?? "") || "",
         total_amount: sales.total_amount,
         payment_mode: sales.payment_mode || "cash",
         status: "completed",
+        created_at: nowIso,
+        updated_at: nowIso,
       });
 
       // 3. Atomically decrement stock (enforcing stock_quantity >= item.quantity) & bump product version
@@ -244,6 +249,8 @@ export async function createProductSales(
           product_id: item.id,
           quantity: qty,
           unit_price: item.unit_price,
+          created_at: nowIso,
+          updated_at: nowIso,
         });
       }
 

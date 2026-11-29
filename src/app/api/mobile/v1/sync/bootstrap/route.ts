@@ -7,6 +7,7 @@ import {
   getUserTwoFactorFlags,
   mapProductRow,
   mapSessionUserToMobile,
+  normalizeUtcTimestamp,
   parseDbBool,
   parseSaleDetails,
   withMobileAuth,
@@ -91,7 +92,7 @@ export async function GET(req: Request) {
           "c.phonenumber as customer_phone",
           "u.username as cashier_username",
         )
-        .orderBy("s.date", "desc")
+        .orderByRaw("REPLACE(substr(COALESCE(s.date, s.created_at), 1, 19), ' ', 'T') DESC")
         .limit(500),
       db("sale_items as si")
         .leftJoin("products as p", "si.product_id", "p.id")
@@ -252,7 +253,7 @@ export async function GET(req: Request) {
           customerName: String(s.customer_name || "Walk-in Customer"),
           customerPhone: s.customer_phone || undefined,
           cashierName: String(s.cashier_username || "Staff"),
-          saleDate: String(s.date || s.created_at || new Date().toISOString()),
+          saleDate: normalizeUtcTimestamp(s.date || s.created_at),
           subtotal: Number(details.subtotal ?? totalAmount),
           taxRate: Number(details.taxRate ?? store.taxRate ?? 0),
           taxAmount: Number(details.taxAmount ?? 0),

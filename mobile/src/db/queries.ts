@@ -801,43 +801,98 @@ export function revokeSessionByToken(
   });
 }
 
+function parseUtcTimestamp(raw: unknown): Date | null {
+  if (raw === null || raw === undefined) return null;
+  const trimmed = String(raw).trim();
+  if (!trimmed) return null;
+
+  let candidate = trimmed;
+  if (/^\d{4}-\d{2}-\d{2}$/.test(trimmed)) {
+    candidate = `${trimmed}T00:00:00.000Z`;
+  } else if (/^\d{4}-\d{2}-\d{2} \d{2}:\d{2}(:\d{2}(\.\d+)?)?$/.test(trimmed)) {
+    candidate = `${trimmed.replace(" ", "T")}Z`;
+  } else if (/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(:\d{2}(\.\d+)?)?$/.test(trimmed)) {
+    candidate = `${trimmed}Z`;
+  }
+
+  const parsed = new Date(candidate);
+  return Number.isNaN(parsed.getTime()) ? null : parsed;
+}
+
+function getLocalDayWindow(dateStr?: string): {
+  dateLabel: string;
+  start: Date;
+  end: Date;
+  floorDateStr: string;
+} {
+  let year: number;
+  let month: number;
+  let day: number;
+
+  if (dateStr && /^\d{4}-\d{2}-\d{2}$/.test(dateStr)) {
+    const [y, m, d] = dateStr.split("-").map(Number);
+    year = y;
+    month = m - 1;
+    day = d;
+  } else {
+    const now = new Date();
+    year = now.getFullYear();
+    month = now.getMonth();
+    day = now.getDate();
+  }
+
+  const start = new Date(year, month, day, 0, 0, 0, 0);
+  const end = new Date(year, month, day, 23, 59, 59, 999);
+  const floor = new Date(start.getTime() - 24 * 60 * 60 * 1000);
+  const dateLabel = `${year}-${String(month + 1).padStart(2, "0")}-${String(day).padStart(2, "0")}`;
+
+  return {
+    dateLabel,
+    start,
+    end,
+    floorDateStr: floor.toISOString().slice(0, 10),
+  };
+}
+
 export function getTodayDashboard(db: ExpoSqliteDrizzleDb): TodayDashboardData {
-  const todayUtcDate = new Date().toISOString().slice(0, 10);
-  const yestDate = new Date();
-  yestDate.setUTCDate(yestDate.getUTCDate() - 1);
-  const yesterdayUtcDate = yestDate.toISOString().slice(0, 10);
+  const { start: todayStart, end: todayEnd } = getLocalDayWindow();
+  const yesterdayStart = new Date(todayStart.getTime() - 24 * 60 * 60 * 1000);
+  const floorDateStr = new Date(yesterdayStart.getTime() - 24 * 60 * 60 * 1000)
+    .toISOString()
+    .slice(0, 10);
 
-  const todayStats = db
+  const recentSaleRows = db
     .select({
-      revenue: sql<number>`COALESCE(SUM(${sales.totalAmount}), 0)`,
-      orders: sql<number>`COUNT(*)`,
+      status: sales.status,
+      date: sales.date,
+      totalAmount: sales.totalAmount,
     })
     .from(sales)
     .where(
       and(
         eq(sales.status, "completed"),
-        eq(sql`substr(${sales.date}, 1, 10)`, todayUtcDate),
+        gte(sql`substr(${sales.date}, 1, 10)`, floorDateStr),
       ),
     )
-    .get();
+    .all();
 
-  const yesterdayStats = db
-    .select({
-      revenue: sql<number>`COALESCE(SUM(${sales.totalAmount}), 0)`,
-    })
-    .from(sales)
-    .where(
-      and(
-        eq(sales.status, "completed"),
-        eq(sql`substr(${sales.date}, 1, 10)`, yesterdayUtcDate),
-      ),
-    )
-    .get();
+  let todayRevenue = 0;
+  let todayOrders = 0;
+  let yesterdayRevenue = 0;
 
-  const todayRevenue = Number(todayStats?.revenue) || 0;
-  const todayOrders = Number(todayStats?.orders) || 0;
+  for (const row of recentSaleRows) {
+    const parsed = parseUtcTimestamp(row.date);
+    if (!parsed) continue;
+    const amt = Number(row.totalAmount) || 0;
+    if (parsed >= todayStart && parsed <= todayEnd) {
+      todayRevenue += amt;
+      todayOrders += 1;
+    } else if (parsed >= yesterdayStart && parsed < todayStart) {
+      yesterdayRevenue += amt;
+    }
+  }
+
   const todayAov = todayOrders > 0 ? todayRevenue / todayOrders : 0;
-  const yesterdayRevenue = Number(yesterdayStats?.revenue) || 0;
   const todayVsYesterdayRevenueDelta =
     yesterdayRevenue > 0
       ? ((todayRevenue - yesterdayRevenue) / yesterdayRevenue) * 100
@@ -1189,16 +1244,14 @@ export function adjustProductStock(
   });
 }
 
-function getDateRangeStartDate(dateRange?: SalesDateRange): string | null {
+function getDateRangeStart(dateRange?: SalesDateRange): Date | null {
   if (!dateRange || dateRange === "all") return null;
-  const now = new Date();
   if (dateRange === "today") {
-    return now.toISOString().slice(0, 10);
+    return getLocalDayWindow().start;
   }
   const daysBack = dateRange === "7d" ? 6 : 29;
-  const start = new Date(now);
-  start.setUTCDate(start.getUTCDate() - daysBack);
-  return start.toISOString().slice(0, 10);
+  const { start } = getLocalDayWindow();
+  return new Date(start.getTime() - daysBack * 24 * 60 * 60 * 1000);
 }
 
 export function listSales(
@@ -1226,11 +1279,15 @@ export function listSales(
     conditions.push(eq(sales.status, params.status));
   }
 
-  const startDate = getDateRangeStartDate(params?.dateRange);
-  if (startDate) {
-    conditions.push(gte(sql`substr(${sales.date}, 1, 10)`, startDate));
+  const rangeStart = getDateRangeStart(params?.dateRange);
+  if (rangeStart) {
+    const floorDate = new Date(rangeStart.getTime() - 24 * 60 * 60 * 1000)
+      .toISOString()
+      .slice(0, 10);
+    conditions.push(gte(sql`substr(${sales.date}, 1, 10)`, floorDate));
   }
 
+  const normalizedOrder = sql`REPLACE(substr(${sales.date}, 1, 19), ' ', 'T')`;
   const baseQuery = db
     .select({
       id: sales.id,
@@ -1253,20 +1310,28 @@ export function listSales(
     .innerJoin(customers, eq(sales.customerId, customers.id))
     .innerJoin(users, eq(sales.userId, users.id));
 
-  const rows =
+  const rawRows =
     conditions.length > 0
-      ? baseQuery.where(and(...conditions)).orderBy(desc(sales.date)).all()
-      : baseQuery.orderBy(desc(sales.date)).all();
+      ? baseQuery.where(and(...conditions)).orderBy(desc(normalizedOrder)).all()
+      : baseQuery.orderBy(desc(normalizedOrder)).all();
+
+  const rows = rangeStart
+    ? rawRows.filter((r) => {
+        const parsed = parseUtcTimestamp(r.saleDate);
+        return parsed ? parsed.getTime() >= rangeStart.getTime() : false;
+      })
+    : rawRows;
 
   return rows.map((r) => {
     const fullName = `${r.firstname} ${r.lastname}`.trim();
+    const parsedDate = parseUtcTimestamp(r.saleDate);
     return {
       id: r.id,
       receiptNo: r.receiptNo,
       customerName: r.customerName,
       customerPhone: r.customerPhone ?? undefined,
       cashierName: fullName || r.username,
-      saleDate: r.saleDate,
+      saleDate: parsedDate ? parsedDate.toISOString() : r.saleDate,
       totalAmount: Number(r.totalAmount),
       amountPaid: Number(r.amountPaid),
       discount: Number(r.discount),
@@ -1509,12 +1574,18 @@ export function getSalesReport(
   dateRange: SalesDateRange = "30d",
 ): SalesReportData {
   const store = getStoreProfile(db);
-  const startDate = getDateRangeStartDate(dateRange);
+  const rangeStart = getDateRangeStart(dateRange);
+  const floorDate = rangeStart
+    ? new Date(rangeStart.getTime() - 24 * 60 * 60 * 1000)
+        .toISOString()
+        .slice(0, 10)
+    : null;
 
-  const saleRows = startDate
+  const rawSaleRows = floorDate
     ? db
         .select({
           id: sales.id,
+          date: sales.date,
           totalAmount: sales.totalAmount,
           discountAmount: sales.discountAmount,
           taxAmount: sales.taxAmount,
@@ -1522,11 +1593,12 @@ export function getSalesReport(
           status: sales.status,
         })
         .from(sales)
-        .where(gte(sql`substr(${sales.date}, 1, 10)`, startDate))
+        .where(gte(sql`substr(${sales.date}, 1, 10)`, floorDate))
         .all()
     : db
         .select({
           id: sales.id,
+          date: sales.date,
           totalAmount: sales.totalAmount,
           discountAmount: sales.discountAmount,
           taxAmount: sales.taxAmount,
@@ -1535,6 +1607,13 @@ export function getSalesReport(
         })
         .from(sales)
         .all();
+
+  const saleRows = rangeStart
+    ? rawSaleRows.filter((s) => {
+        const parsed = parseUtcTimestamp(s.date);
+        return parsed ? parsed.getTime() >= rangeStart.getTime() : false;
+      })
+    : rawSaleRows;
 
   const completedSales = saleRows.filter((s) => s.status === "completed");
   const refundedSales = saleRows.filter((s) => s.status === "refunded");
@@ -1572,12 +1651,13 @@ export function getSalesReport(
   });
 
   const itemConditions = [eq(sales.status, "completed")];
-  if (startDate) {
-    itemConditions.push(gte(sql`substr(${sales.date}, 1, 10)`, startDate));
+  if (floorDate) {
+    itemConditions.push(gte(sql`substr(${sales.date}, 1, 10)`, floorDate));
   }
 
-  const lineRows = db
+  const rawLineRows = db
     .select({
+      saleDate: sales.date,
       productId: saleItems.productId,
       productName: products.name,
       quantity: saleItems.quantity,
@@ -1589,6 +1669,13 @@ export function getSalesReport(
     .innerJoin(products, eq(saleItems.productId, products.id))
     .where(and(...itemConditions))
     .all();
+
+  const lineRows = rangeStart
+    ? rawLineRows.filter((line) => {
+        const parsed = parseUtcTimestamp(line.saleDate);
+        return parsed ? parsed.getTime() >= rangeStart.getTime() : false;
+      })
+    : rawLineRows;
 
   let estimatedCost = 0;
   let totalUnitsSold = 0;
@@ -3747,11 +3834,15 @@ export function getDailyReport(
   dateStr?: string,
 ): DailyReportData {
   const store = getStoreProfile(db);
-  const targetDate = (dateStr?.trim() || new Date().toISOString().slice(0, 10)).slice(0, 10);
+  const window = getLocalDayWindow(dateStr?.trim());
+  const targetDate = window.dateLabel;
+  const startMs = window.start.getTime();
+  const endMs = window.end.getTime();
 
-  const saleRows = db
+  const rawSaleRows = db
     .select({
       id: sales.id,
+      date: sales.date,
       userId: sales.userId,
       firstname: users.firstname,
       lastname: users.lastname,
@@ -3764,8 +3855,15 @@ export function getDailyReport(
     })
     .from(sales)
     .innerJoin(users, eq(sales.userId, users.id))
-    .where(eq(sql`substr(${sales.date}, 1, 10)`, targetDate))
+    .where(gte(sql`substr(${sales.date}, 1, 10)`, window.floorDateStr))
     .all();
+
+  const saleRows = rawSaleRows.filter((s) => {
+    const parsed = parseUtcTimestamp(s.date);
+    if (!parsed) return false;
+    const ms = parsed.getTime();
+    return ms >= startMs && ms <= endMs;
+  });
 
   const completedSales = saleRows.filter((s) => s.status === "completed");
   const refundedSales = saleRows.filter((s) => s.status === "refunded");
@@ -3820,8 +3918,9 @@ export function getDailyReport(
     }
   }
 
-  const lineRows = db
+  const rawLineRows = db
     .select({
+      saleDate: sales.date,
       productId: saleItems.productId,
       productName: products.name,
       quantity: saleItems.quantity,
@@ -3834,10 +3933,17 @@ export function getDailyReport(
     .where(
       and(
         eq(sales.status, "completed"),
-        eq(sql`substr(${sales.date}, 1, 10)`, targetDate),
+        gte(sql`substr(${sales.date}, 1, 10)`, window.floorDateStr),
       ),
     )
     .all();
+
+  const lineRows = rawLineRows.filter((line) => {
+    const parsed = parseUtcTimestamp(line.saleDate);
+    if (!parsed) return false;
+    const ms = parsed.getTime();
+    return ms >= startMs && ms <= endMs;
+  });
 
   let estimatedCost = 0;
   let totalUnitsSold = 0;

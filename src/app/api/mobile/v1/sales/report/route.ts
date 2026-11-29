@@ -1,5 +1,9 @@
 import { NextResponse } from "next/server";
-import { buildSalesReportDto, withMobileAuth } from "@/lib/mobile-api";
+import {
+  buildSalesReportDto,
+  parseTzOffsetMinutes,
+  withMobileAuth,
+} from "@/lib/mobile-api";
 
 export const dynamic = "force-dynamic";
 
@@ -10,8 +14,16 @@ export async function GET(req: Request) {
     const range = (
       ["today", "7d", "30d", "all"].includes(rangeParam) ? rangeParam : "30d"
     ) as "today" | "7d" | "30d" | "all";
+    const tzOffsetMinutes = parseTzOffsetMinutes(
+      url.searchParams.get("tzOffsetMinutes"),
+    );
 
-    const report = await buildSalesReportDto(tenantId, range, session);
+    const report = await buildSalesReportDto(
+      tenantId,
+      range,
+      session,
+      tzOffsetMinutes,
+    );
     return NextResponse.json(report);
   });
 }

@@ -3,6 +3,7 @@ import db from "@/db/knex";
 import {
   getTenantStoreProfile,
   mapProductRow,
+  normalizeUtcTimestamp,
   parseDbBool,
   parseSaleDetails,
 } from "@/lib/mobile-api";
@@ -453,7 +454,7 @@ export async function enrichSyncEventsBatch(
         customerName: String(s.customer_name || "Walk-in Customer"),
         customerPhone: s.customer_phone || undefined,
         cashierName: String(s.cashier_username || "Staff"),
-        saleDate: String(s.date || s.created_at || new Date().toISOString()),
+        saleDate: normalizeUtcTimestamp(s.date || s.created_at),
         subtotal: Number(details.subtotal ?? totalAmount),
         taxRate: Number(details.taxRate ?? defaultTaxRate),
         taxAmount: Number(details.taxAmount ?? 0),

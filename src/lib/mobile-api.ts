@@ -556,7 +556,7 @@ export async function getSaleReceiptDetailDto(
     receiptNo: String(sale.receipt_number || `INVP-${sale.id.slice(0, 8)}`),
     customerName: String(sale.customer_name || "Walk-in Customer"),
     customerPhone: sale.customer_phone || undefined,
-    saleDate: String(sale.date || sale.created_at || new Date().toISOString()),
+    saleDate: normalizeUtcTimestamp(sale.date || sale.created_at),
     subtotal: Number(details.subtotal ?? computedSubtotal),
     taxRate: Number(details.taxRate ?? 0),
     taxAmount: Number(details.taxAmount ?? 0),
@@ -648,13 +648,87 @@ export async function resolveDefaultSupplierIdForTenant(
   return id;
 }
 
+export function parseUtcTimestamp(raw: unknown): Date | null {
+  if (raw === null || raw === undefined) return null;
+  const trimmed = String(raw).trim();
+  if (!trimmed) return null;
+
+  let candidate = trimmed;
+  if (/^\d{4}-\d{2}-\d{2}$/.test(trimmed)) {
+    candidate = `${trimmed}T00:00:00.000Z`;
+  } else if (/^\d{4}-\d{2}-\d{2} \d{2}:\d{2}(:\d{2}(\.\d+)?)?$/.test(trimmed)) {
+    candidate = `${trimmed.replace(" ", "T")}Z`;
+  } else if (
+    /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(:\d{2}(\.\d+)?)?$/.test(trimmed)
+  ) {
+    candidate = `${trimmed}Z`;
+  }
+
+  const d = new Date(candidate);
+  return Number.isNaN(d.getTime()) ? null : d;
+}
+
+export function normalizeUtcTimestamp(
+  raw: unknown,
+  fallbackIso?: string,
+): string {
+  const parsed = parseUtcTimestamp(raw);
+  if (parsed) return parsed.toISOString();
+  return fallbackIso ?? new Date().toISOString();
+}
+
+export function parseTzOffsetMinutes(raw: unknown): number | undefined {
+  if (raw === null || raw === undefined || raw === "") return undefined;
+  const n = Number(raw);
+  if (!Number.isFinite(n)) return undefined;
+  const rounded = Math.trunc(n);
+  if (rounded < -840 || rounded > 840) return undefined;
+  return rounded;
+}
+
+export function getLocalDayBoundsUtc(
+  tzOffsetMinutes?: number,
+  targetDateStr?: string,
+): { start: Date; end: Date; floorDateStr: string; ceilDateStr: string } {
+  const offset = parseTzOffsetMinutes(tzOffsetMinutes) ?? 0;
+  let year: number;
+  let month: number;
+  let day: number;
+
+  if (targetDateStr && /^\d{4}-\d{2}-\d{2}$/.test(targetDateStr)) {
+    const [y, m, d] = targetDateStr.split("-").map(Number);
+    year = y;
+    month = m - 1;
+    day = d;
+  } else {
+    const nowShifted = new Date(Date.now() - offset * 60_000);
+    year = nowShifted.getUTCFullYear();
+    month = nowShifted.getUTCMonth();
+    day = nowShifted.getUTCDate();
+  }
+
+  const startMs = Date.UTC(year, month, day) + offset * 60_000;
+  const endMs = startMs + 24 * 60 * 60 * 1000 - 1;
+  const start = new Date(startMs);
+  const end = new Date(endMs);
+  const floor = new Date(startMs - 24 * 60 * 60 * 1000);
+  const ceil = new Date(endMs + 24 * 60 * 60 * 1000);
+
+  return {
+    start,
+    end,
+    floorDateStr: floor.toISOString().slice(0, 10),
+    ceilDateStr: ceil.toISOString().slice(0, 10),
+  };
+}
+
 export function getDateRangeStartIso(
   range: "today" | "7d" | "30d" | "all",
+  tzOffsetMinutes?: number,
 ): string | null {
   const now = new Date();
   if (range === "today") {
-    const start = new Date(now.getFullYear(), now.getMonth(), now.getDate());
-    return start.toISOString();
+    return getLocalDayBoundsUtc(tzOffsetMinutes).start.toISOString();
   }
   if (range === "7d") {
     return new Date(now.getTime() - 7 * 24 * 60 * 60 * 1000).toISOString();
@@ -669,15 +743,31 @@ export async function buildSalesReportDto(
   tenantId: string,
   dateRange: "today" | "7d" | "30d" | "all",
   fallbackUser?: ServerSessionUser,
+  tzOffsetMinutes?: number,
 ) {
   const store = await getTenantStoreProfile(tenantId, fallbackUser);
-  const startIso = getDateRangeStartIso(dateRange);
+  const startIso = getDateRangeStartIso(dateRange, tzOffsetMinutes);
+  const startMs = startIso ? new Date(startIso).getTime() : null;
 
   let salesQuery = db("sales").where("tenant_id", tenantId);
-  if (startIso) {
-    salesQuery = salesQuery.where("date", ">=", startIso);
+  if (startIso && startMs !== null) {
+    // Use 1-day-earlier YYYY-MM-DD floor so SQLite "YYYY-MM-DD HH:MM:SS" strings
+    // (' ' < 'T') are never excluded by lexical >= comparisons, then filter exact UTC instants.
+    const floorDate = new Date(startMs - 24 * 60 * 60 * 1000)
+      .toISOString()
+      .slice(0, 10);
+    salesQuery = salesQuery.whereRaw("substr(COALESCE(date, created_at), 1, 10) >= ?", [
+      floorDate,
+    ]);
   }
-  const salesRows = await salesQuery.select("*");
+  const rawSalesRows = await salesQuery.select("*");
+  const salesRows =
+    startMs !== null
+      ? rawSalesRows.filter((s: any) => {
+          const parsed = parseUtcTimestamp(s.date || s.created_at);
+          return parsed ? parsed.getTime() >= startMs : false;
+        })
+      : rawSalesRows;
 
   const saleIds = salesRows.map((s: any) => s.id);
   const itemRows =
@@ -809,26 +899,42 @@ export async function buildDailyReportDto(
   tenantId: string,
   targetDateStr?: string,
   fallbackUser?: ServerSessionUser,
+  tzOffsetMinutes?: number,
 ) {
   const dateStr =
     targetDateStr && /^\d{4}-\d{2}-\d{2}$/.test(targetDateStr)
       ? targetDateStr
-      : new Date().toISOString().slice(0, 10);
-  const startIso = `${dateStr}T00:00:00.000Z`;
-  const endIso = `${dateStr}T23:59:59.999Z`;
+      : new Date(
+          Date.now() - (parseTzOffsetMinutes(tzOffsetMinutes) ?? 0) * 60_000,
+        )
+          .toISOString()
+          .slice(0, 10);
+  const bounds = getLocalDayBoundsUtc(tzOffsetMinutes, dateStr);
+  const startMs = bounds.start.getTime();
+  const endMs = bounds.end.getTime();
 
   const store = await getTenantStoreProfile(tenantId, fallbackUser);
 
-  const salesRows = await db("sales as s")
+  const rawSalesRows = await db("sales as s")
     .leftJoin("users as u", "s.user_id", "u.id")
     .where("s.tenant_id", tenantId)
-    .whereBetween("s.date", [startIso, endIso])
+    .whereRaw("substr(COALESCE(s.date, s.created_at), 1, 10) BETWEEN ? AND ?", [
+      bounds.floorDateStr,
+      bounds.ceilDateStr,
+    ])
     .select(
       "s.*",
       "u.username as cashier_username",
       "u.firstname as cashier_firstname",
       "u.lastname as cashier_lastname",
     );
+
+  const salesRows = rawSalesRows.filter((s: any) => {
+    const parsed = parseUtcTimestamp(s.date || s.created_at);
+    if (!parsed) return false;
+    const ms = parsed.getTime();
+    return ms >= startMs && ms <= endMs;
+  });
 
   const saleIds = salesRows.map((s: any) => s.id);
   const itemRows =
