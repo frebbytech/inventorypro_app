@@ -262,7 +262,6 @@ export function encodeReceiptToEscPosBytes(
   builder.rule(cols);
   builder.raw(ESC_POS.ALIGN_CENTER);
   builder.line("Thank you for your business!");
-  builder.line("Powered by Inventory Pro POS");
   builder.raw(ESC_POS.ALIGN_LEFT);
 
   builder.raw(ESC_POS.FEED_LINES(4));

@@ -153,16 +153,6 @@ export function SheetReceipt({ order, config }: SheetReceiptProps) {
           />
         )}
       </div>
-      <p
-        style={{
-          fontSize: "9px",
-          fontWeight: "bold",
-          fontStyle: "italic",
-          textAlign: "center",
-        }}
-      >
-        Designed by: Frebbytech Solutions(+233 543 772 591)
-      </p>
     </div>
   );
 }

@@ -310,7 +310,6 @@ export function buildReceiptHtml(
 
       <div class="footer">
         <div>Thank You!</div>
-        <div>By Frebbytech Solutions (+233 543 772 591)</div>
       </div>
     </div>
   </body>

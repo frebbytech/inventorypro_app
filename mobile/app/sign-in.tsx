@@ -1,5 +1,6 @@
 import React, { useEffect, useRef, useState } from "react";
 import {
+  Image,
   KeyboardAvoidingView,
   Platform,
   Pressable,
@@ -19,7 +20,6 @@ import {
   Lock,
   Moon,
   Smartphone,
-  Store,
   Sun,
   User,
 } from "lucide-react-native";
@@ -215,13 +215,18 @@ export default function SignInScreen() {
                 style={[
                   styles.brandIcon,
                   {
-                    backgroundColor: colors.primaryTint,
+                    backgroundColor: "#FFFFFF",
                     borderColor: colors.border,
                     borderRadius: radii["2xl"],
                   },
                 ]}
               >
-                <Store size={26} color={colors.primary} />
+                <Image
+                  source={require("../assets/brand-logo.png")}
+                  style={styles.brandImage}
+                  resizeMode="contain"
+                  accessibilityLabel="Inventory Pro logo"
+                />
               </View>
               <Text
                 style={[
@@ -592,12 +597,17 @@ const styles = StyleSheet.create({
     gap: 6,
   },
   brandIcon: {
-    width: 56,
-    height: 56,
+    width: 64,
+    height: 64,
     borderWidth: 1,
     alignItems: "center",
     justifyContent: "center",
+    padding: 10,
     marginBottom: 4,
+  },
+  brandImage: {
+    width: "100%",
+    height: "100%",
   },
   brandTitle: {
     textAlign: "center",

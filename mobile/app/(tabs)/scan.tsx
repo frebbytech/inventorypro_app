@@ -600,52 +600,53 @@ export default function ScanScreen() {
               </Text>
             ) : null}
 
-            {/* Sample demo barcodes for testing without physical labels */}
-            <View style={{ gap: spacing.xs + 2 }}>
-              <Text style={[typography.micro, { color: colors.mutedForeground }]}>
-                TRY DEMO BARCODES
-              </Text>
-              <View style={styles.sampleChips}>
-                {DEMO_SAMPLE_BARCODES.map((sample) => (
-                  <Pressable
-                    key={sample.code}
-                    onPress={() => {
-                      setManualCode(sample.code);
-                      void performLookup(sample.code);
-                    }}
-                    style={({ pressed }) => [
-                      styles.sampleChip,
-                      {
-                        backgroundColor: colors.muted,
-                        borderColor: colors.border,
-                        borderRadius: radii.md,
-                        paddingHorizontal: spacing.sm + 2,
-                        paddingVertical: spacing.xs + 2,
-                        opacity: pressed ? 0.75 : 1,
-                      },
-                    ]}
-                  >
-                    <Text
-                      style={[
-                        typography.caption,
-                        { color: colors.foreground, fontFamily: fontFamilies.medium },
+            {api.isDemo ? (
+              <View style={{ gap: spacing.xs + 2 }}>
+                <Text style={[typography.micro, { color: colors.mutedForeground }]}>
+                  TRY DEMO BARCODES
+                </Text>
+                <View style={styles.sampleChips}>
+                  {DEMO_SAMPLE_BARCODES.map((sample) => (
+                    <Pressable
+                      key={sample.code}
+                      onPress={() => {
+                        setManualCode(sample.code);
+                        void performLookup(sample.code);
+                      }}
+                      style={({ pressed }) => [
+                        styles.sampleChip,
+                        {
+                          backgroundColor: colors.muted,
+                          borderColor: colors.border,
+                          borderRadius: radii.md,
+                          paddingHorizontal: spacing.sm + 2,
+                          paddingVertical: spacing.xs + 2,
+                          opacity: pressed ? 0.75 : 1,
+                        },
                       ]}
                     >
-                      {sample.label}
-                    </Text>
-                    <Text
-                      style={[
-                        typography.micro,
-                        typography.tabular,
-                        { color: colors.mutedForeground },
-                      ]}
-                    >
-                      {sample.code}
-                    </Text>
-                  </Pressable>
-                ))}
+                      <Text
+                        style={[
+                          typography.caption,
+                          { color: colors.foreground, fontFamily: fontFamilies.medium },
+                        ]}
+                      >
+                        {sample.label}
+                      </Text>
+                      <Text
+                        style={[
+                          typography.micro,
+                          typography.tabular,
+                          { color: colors.mutedForeground },
+                        ]}
+                      >
+                        {sample.code}
+                      </Text>
+                    </Pressable>
+                  ))}
+                </View>
               </View>
-            </View>
+            ) : null}
           </CardContent>
         </Card>
       </ScrollView>

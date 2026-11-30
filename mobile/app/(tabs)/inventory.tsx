@@ -465,7 +465,7 @@ export default function InventoryScreen() {
             leftIcon={<Plus size={16} color="#FFFFFF" />}
             onPress={() => router.push("/product/new")}
           />
-          <Button
+          {/* <Button
             variant="outline"
             size="icon"
             style={{ height: 44, width: 44 }}
@@ -477,7 +477,7 @@ export default function InventoryScreen() {
                 params: { mode: "import" },
               })
             }
-          />
+          /> */}
         </View>
 
         <HidScannerBanner

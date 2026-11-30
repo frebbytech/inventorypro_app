@@ -35,7 +35,6 @@ import {
 } from "lucide-react-native";
 import { useApiClient } from "@/api/ApiProvider";
 import { useAuth } from "@/api/AuthProvider";
-import { DEMO_SAMPLE_BARCODES } from "@/api/demoData";
 import { Button, Card, CardContent, Input } from "@/components/ui";
 import { useTheme } from "@/theme";
 import type { ProductItem } from "@/types/domain";
@@ -619,7 +618,7 @@ export function SalesBarcodeScannerModal({
               </Card>
             ) : null}
 
-            {/* Manual Barcode Fallback + Demo Barcodes */}
+            {/* Manual Barcode Fallback */}
             <Card>
               <CardContent style={{ paddingTop: spacing.base, gap: spacing.md }}>
                 <Text
@@ -666,48 +665,6 @@ export function SalesBarcodeScannerModal({
                       }
                     }}
                   />
-                </View>
-
-                <View style={{ gap: spacing.xs + 2 }}>
-                  <Text
-                    style={[
-                      typography.micro,
-                      { color: colors.mutedForeground },
-                    ]}
-                  >
-                    QUICK TEST BARCODES
-                  </Text>
-                  <View style={styles.sampleChips}>
-                    {DEMO_SAMPLE_BARCODES.map((sample) => (
-                      <Pressable
-                        key={sample.code}
-                        onPress={() => void handleLookupAndAdd(sample.code)}
-                        style={({ pressed }) => [
-                          styles.sampleChip,
-                          {
-                            backgroundColor: colors.muted,
-                            borderColor: colors.border,
-                            borderRadius: radii.md,
-                            paddingHorizontal: spacing.sm + 2,
-                            paddingVertical: spacing.xs + 2,
-                            opacity: pressed ? 0.75 : 1,
-                          },
-                        ]}
-                      >
-                        <Text
-                          style={[
-                            typography.caption,
-                            {
-                              color: colors.foreground,
-                              fontFamily: fontFamilies.medium,
-                            },
-                          ]}
-                        >
-                          {sample.label}
-                        </Text>
-                      </Pressable>
-                    ))}
-                  </View>
                 </View>
               </CardContent>
             </Card>
@@ -861,14 +818,6 @@ const styles = StyleSheet.create({
     flexDirection: "row",
     alignItems: "center",
     gap: 8,
-  },
-  sampleChips: {
-    flexDirection: "row",
-    flexWrap: "wrap",
-    gap: 8,
-  },
-  sampleChip: {
-    borderWidth: 1,
   },
   modalFooter: {
     flexDirection: "row",

@@ -241,29 +241,7 @@ export default function TodayScreen() {
               )}
             </Card>
 
-            {/* Phase 2 Live Backend Note */}
-            <View
-              style={[
-                styles.scopeNote,
-                {
-                  backgroundColor: colors.card,
-                  borderColor: colors.border,
-                  borderRadius: radii.xl,
-                  padding: spacing.md + 2,
-                },
-              ]}
-            >
-              <Info size={16} color={colors.primary} style={{ marginTop: 2 }} />
-              <Text
-                style={[
-                  typography.caption,
-                  { color: colors.mutedForeground, flex: 1 },
-                ]}
-              >
-                Connected to {api.adapterName}. Stock adjustments and quick POS
-                sales persist directly to on-device SQLite via Drizzle ORM.
-              </Text>
-            </View>
+      
           </>
         ) : null}
       </ScrollView>

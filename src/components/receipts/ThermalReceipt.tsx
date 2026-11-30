@@ -142,7 +142,6 @@ export function ThermalReceipt({ order, config }: ThermalReceiptProps) {
 
       <div className="rt-footer-notes">
         <p className="rt-notes">Thank You!</p>
-        <p className="rt-dev-tag">By Frebbytech Solutions (+233 543 772 591)</p>
         <div
           className="bt"
         
