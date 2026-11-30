@@ -12,6 +12,7 @@ import {
   ensureSuperAdminSchema,
   getPlatformMobileConfig,
 } from "@/lib/super-admin";
+import { isPlaceholderSecret } from "@/lib/env-secrets";
 import type { PlatformMobileServerConfig } from "@/types/super-admin";
 
 export interface DatabaseProbeResult {
@@ -92,11 +93,6 @@ export interface ProductionOpsSnapshot {
     activeWebSessions: number;
   };
 }
-
-const DEFAULT_DEV_JWT =
-  "inventorypro_default_jwt_secret_key_2026_change_in_prod";
-const DEFAULT_DEV_SUPER_PWD = "SuperAdmin123!";
-const DEFAULT_DEV_ADMIN_PWD = "Admin123!";
 
 export function sanitizeDatabaseTargetLabel(): {
   driver: "turso_remote" | "libsql_local" | "sqlite_local";
@@ -268,16 +264,36 @@ export async function getProductionOpsSnapshot(): Promise<ProductionOpsSnapshot>
   const expoTokenConfigured = Boolean(process.env.EXPO_ACCESS_TOKEN?.trim());
   const pushDisabled = process.env.DISABLE_EXPO_PUSH === "true";
 
+  const jwtPlaceholder = !jwtVal || isPlaceholderSecret(jwtVal);
+  const encryptionValid = Boolean(
+    encryptionVal &&
+      !isPlaceholderSecret(encryptionVal) &&
+      (/^[0-9a-fA-F]{64}$/.test(encryptionVal) || encryptionVal.length >= 16),
+  );
+  const cronValid = Boolean(
+    cronVal && !isPlaceholderSecret(cronVal) && cronVal.length >= 16,
+  );
+  const superPwdValid = Boolean(
+    superPwdVal && !isPlaceholderSecret(superPwdVal) && superPwdVal.length >= 8,
+  );
+  const initialAdminValid = Boolean(
+    initialAdminVal &&
+      !isPlaceholderSecret(initialAdminVal) &&
+      initialAdminVal.length >= 8,
+  );
+
   const envAudit: OpsEnvAuditItem[] = [
     {
       key: "JWT_SECRET",
       label: "Session & Token Signing Key",
-      configured: Boolean(jwtVal && jwtVal !== DEFAULT_DEV_JWT && jwtVal.length >= 24),
+      configured: Boolean(!jwtPlaceholder && jwtVal.length >= 24),
       severity: "critical",
       detail: !jwtVal
-        ? "Unset — falling back to built-in development key."
-        : jwtVal === DEFAULT_DEV_JWT
-          ? "Using default placeholder key; rotate before public deployment."
+        ? process.env.NODE_ENV === "production"
+          ? "Unset — using ephemeral in-memory production key; sessions reset on restart."
+          : "Unset — falling back to built-in development key."
+        : isPlaceholderSecret(jwtVal)
+          ? "Uses a placeholder or default key; rotate before public deployment."
           : jwtVal.length < 24
             ? "Key is shorter than 24 characters; use a stronger random secret."
             : "Dedicated strong signing secret active.",
@@ -285,42 +301,48 @@ export async function getProductionOpsSnapshot(): Promise<ProductionOpsSnapshot>
     {
       key: "ENCRYPTION_KEY",
       label: "API Credentials AES-256-GCM Key",
-      configured: Boolean(encryptionVal),
+      configured: encryptionValid,
       severity: "recommended",
-      detail: encryptionVal
+      detail: encryptionValid
         ? "Explicit server encryption key configured."
-        : "Unset — deriving encryption key from JWT_SECRET fallback.",
+        : encryptionVal
+          ? "Uses a placeholder or short key (< 16 chars / 64 hex chars)."
+          : "Unset — deriving domain-separated key from JWT_SECRET when set.",
     },
     {
       key: "CRON_SECRET",
       label: "EOD Cron Endpoint Bearer Secret",
-      configured: Boolean(cronVal),
+      configured: cronValid,
       severity: "critical",
-      detail: cronVal
+      detail: cronValid
         ? "Automated /api/cron/eod-report requests authenticated."
-        : "Unset — scheduled EOD cron dispatches will return HTTP 500.",
+        : cronVal
+          ? "CRON_SECRET is too weak or uses a placeholder (min 16 characters)."
+          : "Unset — scheduled EOD cron dispatches will return HTTP 500.",
     },
     {
       key: "SUPER_ADMIN_PASSWORD",
       label: "Super Admin Operator Credential",
-      configured: Boolean(superPwdVal && superPwdVal !== DEFAULT_DEV_SUPER_PWD),
+      configured: superPwdValid,
       severity: "critical",
       detail: !superPwdVal
         ? "Using default seed password; configure a private operator password."
-        : superPwdVal === DEFAULT_DEV_SUPER_PWD
-          ? "Matches default seed credential; change in production."
-          : "Custom operator password configured via environment.",
+        : isPlaceholderSecret(superPwdVal)
+          ? "Matches placeholder or default seed credential; change in production."
+          : superPwdVal.length < 8
+            ? "Operator password must be at least 8 characters long."
+            : "Custom operator password configured via environment.",
     },
     {
       key: "INITIAL_ADMIN_PASSWORD",
       label: "Initial Tenant Admin Seed Password",
-      configured: Boolean(
-        initialAdminVal && initialAdminVal !== DEFAULT_DEV_ADMIN_PWD,
-      ),
+      configured: initialAdminValid,
       severity: "info",
-      detail: initialAdminVal
+      detail: initialAdminValid
         ? "Custom initial bootstrap admin password configured."
-        : "Default bootstrap password used only when provisioning brand-new database.",
+        : initialAdminVal
+          ? "Configured value uses default/weak password; update before seeding new DB."
+          : "Default bootstrap password used only when provisioning brand-new database.",
     },
     {
       key: "EXPO_PUBLIC_EAS_PROJECT_ID",

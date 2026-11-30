@@ -778,7 +778,7 @@ export default function TenantsConsole({
                         </DropdownMenuItem>
                         <DropdownMenuSeparator />
                         <DropdownMenuItem
-                          variant="destructive"
+                          className="text-destructive focus:bg-destructive/10 focus:text-destructive"
                           disabled={tenant.isDefaultTenant}
                           onSelect={() => openDeleteDialog(tenant)}
                         >

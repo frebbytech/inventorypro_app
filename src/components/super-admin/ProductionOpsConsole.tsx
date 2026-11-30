@@ -149,8 +149,8 @@ export default function ProductionOpsConsole({
     },
     {
       id: "ops-preflight",
-      label: "Verify Production Ops & Secrets",
-      command: "npm run ops:check",
+      label: "Run Strict Production Ops Gate",
+      command: "npm run ops:check:strict",
     },
     {
       id: "eas-build",

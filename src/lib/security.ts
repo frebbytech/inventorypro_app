@@ -8,11 +8,7 @@ import { buildEmailHtml } from "@/lib/email";
 import type { TwoFactorMethod } from "@/types/globals";
 import { generateId } from "@/utils/generator";
 import { ensureBaseTables } from "@/lib/base-schema";
-
-const JWT_SECRET = new TextEncoder().encode(
-  process.env.JWT_SECRET ||
-    "inventorypro_default_jwt_secret_key_2026_change_in_prod",
-);
+import { getJwtSigningSecretBytes } from "@/lib/env-secrets";
 
 const OTP_EXPIRY_MINUTES = 10;
 
@@ -134,7 +130,7 @@ export async function createTwoFactorChallengeToken(payload: {
     .setProtectedHeader({ alg: "HS256" })
     .setIssuedAt()
     .setExpirationTime(`${OTP_EXPIRY_MINUTES}m`)
-    .sign(JWT_SECRET);
+    .sign(getJwtSigningSecretBytes());
 }
 
 export async function verifyTwoFactorChallengeToken(token: string): Promise<{
@@ -144,7 +140,7 @@ export async function verifyTwoFactorChallengeToken(token: string): Promise<{
   method: TwoFactorMethod;
 } | null> {
   try {
-    const { payload } = await jwtVerify(token, JWT_SECRET);
+    const { payload } = await jwtVerify(token, getJwtSigningSecretBytes());
     if (
       payload.purpose !== "2fa_challenge" ||
       typeof payload.userId !== "string" ||

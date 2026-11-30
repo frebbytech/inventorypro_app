@@ -1,10 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { jwtVerify } from "jose";
-
-const JWT_SECRET = new TextEncoder().encode(
-  process.env.JWT_SECRET ||
-    "inventorypro_default_jwt_secret_key_2026_change_in_prod",
-);
+import { getJwtSigningSecretBytes } from "@/lib/env-secrets";
 
 const COOKIE_NAME = process.env.COOKIE_NAME || "auth_session";
 const SUPER_ADMIN_COOKIE_NAME = "super_admin_session";
@@ -47,7 +43,10 @@ export default async function proxy(request: NextRequest) {
 
     if (superToken) {
       try {
-        const { payload } = await jwtVerify(superToken, JWT_SECRET);
+        const { payload } = await jwtVerify(
+          superToken,
+          getJwtSigningSecretBytes(),
+        );
         if (
           payload?.scope === "super_admin" &&
           typeof payload?.superAdminId === "string"
@@ -92,7 +91,7 @@ export default async function proxy(request: NextRequest) {
 
   if (token) {
     try {
-      const { payload } = await jwtVerify(token, JWT_SECRET);
+      const { payload } = await jwtVerify(token, getJwtSigningSecretBytes());
       if (payload?.scope !== "super_admin" && typeof payload?.userId === "string") {
         session = payload as unknown as {
           userId: string;

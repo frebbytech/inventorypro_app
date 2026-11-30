@@ -13,11 +13,7 @@ import {
   normalizeTenantAccessMode,
 } from "@/lib/tenant";
 import { ensureBaseTables } from "@/lib/base-schema";
-
-const JWT_SECRET = new TextEncoder().encode(
-  process.env.JWT_SECRET ||
-    "inventorypro_default_jwt_secret_key_2026_change_in_prod",
-);
+import { getJwtSigningSecretBytes } from "@/lib/env-secrets";
 
 export const COOKIE_NAME = process.env.COOKIE_NAME || "auth_session";
 
@@ -206,7 +202,7 @@ export async function createJWT(payload: {
     .setJti(generateId("jti"))
     .setIssuedAt()
     .setExpirationTime("7d")
-    .sign(JWT_SECRET);
+    .sign(getJwtSigningSecretBytes());
 }
 
 export async function verifyJWT(token: string): Promise<{
@@ -218,7 +214,7 @@ export async function verifyJWT(token: string): Promise<{
   exp?: number;
 } | null> {
   try {
-    const { payload } = await jwtVerify(token, JWT_SECRET);
+    const { payload } = await jwtVerify(token, getJwtSigningSecretBytes());
     return payload as unknown as {
       userId: string;
       tenantId?: string;

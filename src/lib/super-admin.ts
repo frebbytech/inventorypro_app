@@ -5,11 +5,7 @@ import db from "@/db/knex";
 import { hashPassword, verifyPassword, ensureAuthSchema } from "@/lib/auth";
 import { ensureSecuritySchema } from "@/lib/security";
 import { ensureMultiTenantSchema } from "@/lib/tenant";
-
-const JWT_SECRET = new TextEncoder().encode(
-  process.env.JWT_SECRET ||
-    "inventorypro_default_jwt_secret_key_2026_change_in_prod",
-);
+import { getJwtSigningSecretBytes } from "@/lib/env-secrets";
 
 export const SUPER_ADMIN_COOKIE_NAME = "super_admin_session";
 const ROOT_SUPER_ADMIN_ID = "super-admin-root";
@@ -283,7 +279,7 @@ export async function createSuperAdminJWT(payload: {
     .setProtectedHeader({ alg: "HS256" })
     .setIssuedAt()
     .setExpirationTime("7d")
-    .sign(JWT_SECRET);
+    .sign(getJwtSigningSecretBytes());
 }
 
 export async function verifySuperAdminJWT(token: string): Promise<{
@@ -294,7 +290,7 @@ export async function verifySuperAdminJWT(token: string): Promise<{
   exp?: number;
 } | null> {
   try {
-    const { payload } = await jwtVerify(token, JWT_SECRET);
+    const { payload } = await jwtVerify(token, getJwtSigningSecretBytes());
     if (payload?.scope !== "super_admin" || typeof payload?.superAdminId !== "string") {
       return null;
     }

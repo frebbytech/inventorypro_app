@@ -23,12 +23,17 @@ test.describe("Super Admin Tenant Provisioning & Access Mode Governance", () => 
     await expect(
       page.getByRole("heading", { name: /platform overview & tenants/i }),
     ).toBeVisible();
+    await expect(
+      page.getByRole("heading", { name: /mobile sync server/i }),
+    ).toBeVisible();
+    await expect(page.locator("#platform-mobile-server-url")).toBeVisible();
 
     await page.getByRole("button", { name: /new tenant/i }).click();
     await page.locator("#new-tenant-name").fill(businessName);
     await page.locator("#new-tenant-slug").fill(slug);
     await page.locator("#new-tenant-currency").fill("GHS");
-    await page.locator("#new-tenant-access").selectOption("both");
+    await page.locator("#new-tenant-access").click();
+    await page.getByRole("option", { name: /web and mobile/i }).click();
 
     await page.locator("#owner-first").fill("Ama");
     await page.locator("#owner-last").fill("Mensah");
@@ -40,14 +45,18 @@ test.describe("Super Admin Tenant Provisioning & Access Mode Governance", () => 
 
     const tenantRow = page.locator("tr", { hasText: slug });
     await expect(tenantRow).toBeVisible({ timeout: 20_000 });
-    await expect(tenantRow.getByText(/web \+ mobile/i)).toBeVisible();
+    await expect(tenantRow.getByText(/web and mobile/i)).toBeVisible();
 
     // 2. Switch tenant platform access mode to mobile_only
-    await tenantRow.getByTitle("Edit tenant details").click();
+    await tenantRow
+      .getByRole("button", { name: new RegExp(`Actions for ${businessName}`, "i") })
+      .click();
+    await page.getByRole("menuitem", { name: /edit details/i }).click();
     await expect(
-      page.getByRole("heading", { name: /edit tenant settings/i }),
+      page.getByRole("heading", { name: /edit tenant/i }),
     ).toBeVisible();
-    await page.locator("#edit-tenant-access").selectOption("mobile_only");
+    await page.locator("#edit-tenant-access").click();
+    await page.getByRole("option", { name: /mobile only/i }).click();
     await page.getByRole("button", { name: /save changes/i }).click();
 
     await expect(tenantRow.getByText(/mobile only/i)).toBeVisible({
@@ -80,10 +89,14 @@ test.describe("Super Admin Tenant Provisioning & Access Mode Governance", () => 
     await guestContext.close();
 
     // 4. Restore tenant platform access mode back to both
-    await tenantRow.getByTitle("Edit tenant details").click();
-    await page.locator("#edit-tenant-access").selectOption("both");
+    await tenantRow
+      .getByRole("button", { name: new RegExp(`Actions for ${businessName}`, "i") })
+      .click();
+    await page.getByRole("menuitem", { name: /edit details/i }).click();
+    await page.locator("#edit-tenant-access").click();
+    await page.getByRole("option", { name: /web and mobile/i }).click();
     await page.getByRole("button", { name: /save changes/i }).click();
-    await expect(tenantRow.getByText(/web \+ mobile/i)).toBeVisible({
+    await expect(tenantRow.getByText(/web and mobile/i)).toBeVisible({
       timeout: 15_000,
     });
 
@@ -101,10 +114,13 @@ test.describe("Super Admin Tenant Provisioning & Access Mode Governance", () => 
     await allowedContext.close();
 
     // 6. Clean up provisioned test tenant
-    await tenantRow.getByTitle("Delete tenant").click();
+    await tenantRow
+      .getByRole("button", { name: new RegExp(`Actions for ${businessName}`, "i") })
+      .click();
+    await page.getByRole("menuitem", { name: /delete tenant/i }).click();
     await page.locator("#confirm-delete-slug").fill(slug);
     await page
-      .getByRole("button", { name: /delete tenant permanently/i })
+      .getByRole("button", { name: /delete permanently/i })
       .click();
     await expect(tenantRow).toHaveCount(0, { timeout: 15_000 });
 

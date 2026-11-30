@@ -6,12 +6,15 @@ import type {
   SaleReceiptDetail,
   ThermalPrinterConfig,
 } from "@/types/domain";
+import { ensureAndroidBluetoothPermissions } from "./bluetoothPermissions";
 import {
   encodeReceiptToEscPosBytes,
   encodeTestTicketToEscPosBytes,
   uint8ArrayToBase64,
 } from "./escPosReceipt";
 import { buildReceiptHtml, printReceipt } from "./receiptExport";
+
+export { ensureAndroidBluetoothPermissions };
 
 interface TcpSocketClient {
   write: (data: unknown, encoding?: string, cb?: () => void) => boolean;
@@ -220,6 +223,7 @@ export async function listPairedBluetoothPrinters(): Promise<{
   if (!bt || typeof bt.getBondedDevices !== "function") {
     return { devices: [], nativeSupported: false };
   }
+  await ensureAndroidBluetoothPermissions();
   const bonded = await bt.getBondedDevices();
   const devices: BluetoothPrinterDevice[] = (bonded || [])
     .map((d) => ({
@@ -250,6 +254,8 @@ export async function sendEscPosOverBluetooth(
       "Direct Bluetooth ESC/POS transport requires an EAS Dev Client or Production native build. Switch to System Print or build with `eas build`.",
     );
   }
+
+  await ensureAndroidBluetoothPermissions();
 
   if (typeof bt.isBluetoothEnabled === "function") {
     const enabled = await bt.isBluetoothEnabled();

@@ -1,24 +1,59 @@
 import crypto from "crypto";
+import { isPlaceholderSecret } from "@/lib/env-secrets";
 
 const ALGORITHM = "aes-256-gcm";
 const IV_LENGTH = 12; // 96-bit IV for GCM
 const AUTH_TAG_LENGTH = 16;
 const HEX_64_REGEX = /^[0-9a-fA-F]{64}$/;
 const HEX_REGEX = /^[0-9a-fA-F]+$/;
+const DEV_ENCRYPTION_FALLBACK =
+  "inventorypro_default_encryption_secret_2026_change_in_prod";
+
+const globalForEncryption = globalThis as typeof globalThis & {
+  __inventoryProEphemeralEncKey?: Buffer;
+  __inventoryProWarnedEphemeralEnc?: boolean;
+};
+
+function getEphemeralProductionKey(): Buffer {
+  if (!globalForEncryption.__inventoryProEphemeralEncKey) {
+    globalForEncryption.__inventoryProEphemeralEncKey = crypto.randomBytes(32);
+  }
+  return globalForEncryption.__inventoryProEphemeralEncKey;
+}
 
 function getKey(): Buffer {
-  const rawKey = process.env.ENCRYPTION_KEY?.trim();
-  if (rawKey) {
+  const isProduction = process.env.NODE_ENV === "production";
+  const rawKey = process.env.ENCRYPTION_KEY?.trim() || "";
+
+  if (rawKey && (!isProduction || !isPlaceholderSecret(rawKey))) {
     if (HEX_64_REGEX.test(rawKey)) {
       return Buffer.from(rawKey, "hex");
     }
     return crypto.createHash("sha256").update(rawKey, "utf8").digest();
   }
 
-  const fallbackSeed =
-    process.env.JWT_SECRET?.trim() ||
-    "inventorypro_default_encryption_secret_2026_change_in_prod";
-  return crypto.createHash("sha256").update(fallbackSeed, "utf8").digest();
+  const jwtSecret = process.env.JWT_SECRET?.trim() || "";
+  if (jwtSecret && (!isProduction || !isPlaceholderSecret(jwtSecret))) {
+    return crypto
+      .createHash("sha256")
+      .update(`inventorypro-aes-gcm-v1:${jwtSecret}`, "utf8")
+      .digest();
+  }
+
+  if (isProduction) {
+    if (!globalForEncryption.__inventoryProWarnedEphemeralEnc) {
+      globalForEncryption.__inventoryProWarnedEphemeralEnc = true;
+      console.warn(
+        "[security] ENCRYPTION_KEY is missing or uses a development placeholder in production. Using an ephemeral in-memory key; configure a persistent 64-char hex ENCRYPTION_KEY in your runtime environment.",
+      );
+    }
+    return getEphemeralProductionKey();
+  }
+
+  return crypto
+    .createHash("sha256")
+    .update(DEV_ENCRYPTION_FALLBACK, "utf8")
+    .digest();
 }
 
 /**
