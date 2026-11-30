@@ -14,15 +14,21 @@ export interface InputProps extends TextInputProps {
   containerStyle?: ViewStyle;
 }
 
-export function Input({
-  leftIcon,
-  rightSlot,
-  containerStyle,
-  style,
-  onFocus,
-  onBlur,
-  ...rest
-}: InputProps) {
+export const Input = React.forwardRef<
+  React.ComponentRef<typeof TextInput>,
+  InputProps
+>(function Input(
+  {
+    leftIcon,
+    rightSlot,
+    containerStyle,
+    style,
+    onFocus,
+    onBlur,
+    ...rest
+  },
+  ref,
+) {
   const { theme } = useTheme();
   const [focused, setFocused] = useState(false);
 
@@ -44,6 +50,7 @@ export function Input({
     >
       {leftIcon}
       <TextInput
+        ref={ref}
         placeholderTextColor={theme.colors.mutedForeground}
         onFocus={(e) => {
           setFocused(true);
@@ -64,7 +71,7 @@ export function Input({
       {rightSlot}
     </View>
   );
-}
+});
 
 const styles = StyleSheet.create({
   wrapper: {

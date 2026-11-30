@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from "react";
+import React, { useEffect, useRef, useState } from "react";
 import {
   KeyboardAvoidingView,
   Platform,
@@ -6,34 +6,26 @@ import {
   ScrollView,
   StyleSheet,
   Text,
+  TextInput,
   View,
 } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 import {
-  AlertCircle,
   Building2,
   Cloud,
-  Database,
+  Eye,
+  EyeOff,
   KeyRound,
   Lock,
-  LogIn,
   Moon,
-  Server,
   Smartphone,
+  Store,
   Sun,
   User,
 } from "lucide-react-native";
 import { useAuth } from "@/api/AuthProvider";
 import { InlineErrorBanner } from "@/components/InlineErrorBanner";
-import {
-  Badge,
-  Button,
-  Card,
-  CardContent,
-  CardHeader,
-  CardTitle,
-  Input,
-} from "@/components/ui";
+import { Button, Input } from "@/components/ui";
 import { useTheme } from "@/theme";
 import {
   normalizeError,
@@ -45,8 +37,6 @@ export default function SignInScreen() {
   const {
     workspaceMode,
     setWorkspaceModePreference,
-    serverUrl,
-    isResolvingServerUrl,
     refreshPlatformServerUrl,
     signIn,
     verifyTwoFactorSignIn,
@@ -56,24 +46,21 @@ export default function SignInScreen() {
   } = useAuth();
   const { colors, spacing, radii, typography, fontFamilies } = theme;
 
-  // Sign-in state
-  const [identifier, setIdentifier] = useState(
-    workspaceMode === "mobile_only" ? "frebbytech" : "",
-  );
-  const [password, setPassword] = useState(
-    workspaceMode === "mobile_only" ? "Admin123!" : "",
-  );
+  const [identifier, setIdentifier] = useState("");
+  const [password, setPassword] = useState("");
+  const [showPassword, setShowPassword] = useState(false);
   const [workspaceSlug, setWorkspaceSlug] = useState("");
   const [showWorkspaceSlug, setShowWorkspaceSlug] = useState(false);
 
-  // 2FA challenge state
+  // Two-factor challenge state
   const [challengeToken, setChallengeToken] = useState<string | null>(null);
   const [maskedTarget, setMaskedTarget] = useState("");
   const [otpCode, setOtpCode] = useState("");
 
   const [submitting, setSubmitting] = useState(false);
   const [errorInfo, setErrorInfo] = useState<NormalizedAppError | null>(null);
-  const lastActionRef = React.useRef<(() => void) | null>(null);
+  const passwordInputRef = useRef<React.ComponentRef<typeof TextInput>>(null);
+  const lastActionRef = useRef<(() => void) | null>(null);
 
   useEffect(() => {
     if (workspaceMode === "synced") {
@@ -97,22 +84,14 @@ export default function SignInScreen() {
     setErrorInfo(null);
     setChallengeToken(null);
     setOtpCode("");
+    setShowWorkspaceSlug(false);
     await setWorkspaceModePreference(nextMode);
-    if (nextMode === "mobile_only") {
-      if (!identifier) setIdentifier("frebbytech");
-      if (!password) setPassword("Admin123!");
-    } else {
-      if (identifier === "frebbytech" && password === "Admin123!") {
-        setIdentifier("");
-        setPassword("");
-      }
-    }
   };
 
   const handleSubmit = async (idValue = identifier, passValue = password) => {
     const trimmed = idValue.trim();
     if (!trimmed || !passValue) {
-      setValidationError("Enter both your username/email and password.");
+      setValidationError("Enter both your username or email and password.");
       return;
     }
 
@@ -193,187 +172,187 @@ export default function SignInScreen() {
     >
       <KeyboardAvoidingView
         behavior={Platform.OS === "ios" ? "padding" : undefined}
-        style={{ flex: 1 }}
+        style={styles.flex}
       >
         <ScrollView
           keyboardShouldPersistTaps="handled"
           contentContainerStyle={[
             styles.scrollContent,
-            { padding: spacing.base, gap: spacing.lg },
+            { paddingHorizontal: spacing.xl, paddingVertical: spacing.lg },
           ]}
         >
-          <View style={styles.topActions}>
-            <Badge
-              label={
-                workspaceMode === "synced"
-                  ? "Synced Cloud Workspace"
-                  : "Mobile-Only · SQLite"
-              }
-              variant={workspaceMode === "synced" ? "default" : "outline"}
-            />
+          {/* Minimal theme switch in top corner */}
+          <View style={styles.topRow}>
             <Pressable
               onPress={toggleMode}
-              accessibilityLabel="Toggle theme"
+              hitSlop={8}
+              accessibilityRole="button"
+              accessibilityLabel={
+                mode === "dark" ? "Switch to light mode" : "Switch to dark mode"
+              }
               style={({ pressed }) => [
                 styles.themeBtn,
                 {
                   backgroundColor: colors.card,
                   borderColor: colors.border,
-                  borderRadius: radii.md,
+                  borderRadius: radii.lg,
                   opacity: pressed ? 0.75 : 1,
                 },
               ]}
             >
               {mode === "dark" ? (
-                <Sun size={16} color={colors.foreground} />
+                <Sun size={18} color={colors.foreground} />
               ) : (
-                <Moon size={16} color={colors.foreground} />
+                <Moon size={18} color={colors.foreground} />
               )}
             </Pressable>
           </View>
 
-          <View style={styles.brandBlock}>
+          <View style={styles.centerContainer}>
+            {/* Brand Lockup */}
+            <View style={styles.brandBlock}>
+              <View
+                style={[
+                  styles.brandIcon,
+                  {
+                    backgroundColor: colors.primaryTint,
+                    borderColor: colors.border,
+                    borderRadius: radii["2xl"],
+                  },
+                ]}
+              >
+                <Store size={26} color={colors.primary} />
+              </View>
+              <Text
+                style={[
+                  typography.titleLg,
+                  styles.brandTitle,
+                  { color: colors.foreground },
+                ]}
+              >
+                Inventory Pro
+              </Text>
+              <Text
+                style={[
+                  typography.body,
+                  styles.brandSubtitle,
+                  { color: colors.mutedForeground },
+                ]}
+              >
+                {challengeToken
+                  ? "Verify your sign-in to continue"
+                  : "Sign in to your store"}
+              </Text>
+            </View>
+
+            {/* Form Surface */}
             <View
               style={[
-                styles.brandIcon,
+                styles.formCard,
                 {
-                  backgroundColor: colors.primaryTint,
-                  borderColor: colors.primary,
-                  borderRadius: radii.xl,
+                  backgroundColor: colors.card,
+                  borderColor: colors.border,
+                  borderRadius: radii["2xl"],
+                  padding: spacing.lg,
+                  gap: spacing.base,
                 },
               ]}
             >
-              {workspaceMode === "synced" ? (
-                <Cloud size={26} color={colors.primary} />
-              ) : (
-                <Database size={26} color={colors.primary} />
-              )}
-            </View>
-            <Text style={[typography.titleLg, { color: colors.foreground }]}>
-              Inventory Pro
-            </Text>
-            <Text style={[typography.body, { color: colors.mutedForeground }]}>
-              {workspaceMode === "synced"
-                ? "Connect to your cloud store to sync web and mobile inventory, POS sales, and alerts in real time."
-                : "Work offline on this device using local SQLite storage, or switch to Synced anytime from Account."}
-            </Text>
-          </View>
-
-          {/* Workspace Mode Selector */}
-          <View
-            style={[
-              styles.modeSwitcher,
-              {
-                backgroundColor: colors.muted,
-                borderColor: colors.border,
-                borderRadius: radii.xl,
-              },
-            ]}
-          >
-            <Pressable
-              onPress={() => void handleSelectWorkspaceMode("mobile_only")}
-              style={[
-                styles.modeBtn,
-                {
-                  backgroundColor:
-                    workspaceMode === "mobile_only"
-                      ? colors.card
-                      : "transparent",
-                  borderRadius: radii.lg,
-                },
-              ]}
-            >
-              <Smartphone
-                size={15}
-                color={
-                  workspaceMode === "mobile_only"
-                    ? colors.primary
-                    : colors.mutedForeground
-                }
-              />
-              <Text
-                style={[
-                  typography.caption,
-                  {
-                    color:
-                      workspaceMode === "mobile_only"
-                        ? colors.foreground
-                        : colors.mutedForeground,
-                    fontFamily: fontFamilies.semibold,
-                  },
-                ]}
-              >
-                Mobile-Only
-              </Text>
-            </Pressable>
-
-            <Pressable
-              onPress={() => void handleSelectWorkspaceMode("synced")}
-              style={[
-                styles.modeBtn,
-                {
-                  backgroundColor:
-                    workspaceMode === "synced" ? colors.card : "transparent",
-                  borderRadius: radii.lg,
-                },
-              ]}
-            >
-              <Cloud
-                size={15}
-                color={
-                  workspaceMode === "synced"
-                    ? colors.primary
-                    : colors.mutedForeground
-                }
-              />
-              <Text
-                style={[
-                  typography.caption,
-                  {
-                    color:
-                      workspaceMode === "synced"
-                        ? colors.foreground
-                        : colors.mutedForeground,
-                    fontFamily: fontFamilies.semibold,
-                  },
-                ]}
-              >
-                Synced (Web + Mobile)
-              </Text>
-            </Pressable>
-          </View>
-
-          <Card>
-            <CardHeader bordered>
-              <View
-                style={{
-                  flexDirection: "row",
-                  alignItems: "center",
-                  justifyContent: "space-between",
-                }}
-              >
-                <CardTitle>
-                  {challengeToken
-                    ? "Two-factor verification"
-                    : "Staff sign in"}
-                </CardTitle>
-                {workspaceMode === "synced" && !challengeToken ? (
-                  <View style={{ flexDirection: "row", alignItems: "center", gap: 4 }}>
-                    <Server size={13} color={colors.primary} />
+              {!challengeToken ? (
+                <View
+                  accessibilityRole="tablist"
+                  style={[
+                    styles.modeSwitcher,
+                    {
+                      backgroundColor: colors.muted,
+                      borderRadius: radii.xl,
+                    },
+                  ]}
+                >
+                  <Pressable
+                    accessibilityRole="tab"
+                    accessibilityState={{ selected: workspaceMode === "synced" }}
+                    onPress={() => void handleSelectWorkspaceMode("synced")}
+                    style={[
+                      styles.modeBtn,
+                      {
+                        backgroundColor:
+                          workspaceMode === "synced"
+                            ? colors.card
+                            : "transparent",
+                        borderRadius: radii.lg,
+                      },
+                    ]}
+                  >
+                    <Cloud
+                      size={16}
+                      color={
+                        workspaceMode === "synced"
+                          ? colors.primary
+                          : colors.mutedForeground
+                      }
+                    />
                     <Text
+                      numberOfLines={1}
                       style={[
-                        typography.micro,
-                        { color: colors.mutedForeground, fontFamily: fontFamilies.medium },
+                        typography.caption,
+                        {
+                          color:
+                            workspaceMode === "synced"
+                              ? colors.foreground
+                              : colors.mutedForeground,
+                          fontFamily: fontFamilies.semibold,
+                        },
                       ]}
                     >
-                      {isResolvingServerUrl ? "Connecting..." : "Auto-Configured"}
+                      Cloud Sync
                     </Text>
-                  </View>
-                ) : null}
-              </View>
-            </CardHeader>
+                  </Pressable>
 
-            <CardContent style={{ paddingTop: spacing.base, gap: spacing.md }}>
+                  <Pressable
+                    accessibilityRole="tab"
+                    accessibilityState={{
+                      selected: workspaceMode === "mobile_only",
+                    }}
+                    onPress={() => void handleSelectWorkspaceMode("mobile_only")}
+                    style={[
+                      styles.modeBtn,
+                      {
+                        backgroundColor:
+                          workspaceMode === "mobile_only"
+                            ? colors.card
+                            : "transparent",
+                        borderRadius: radii.lg,
+                      },
+                    ]}
+                  >
+                    <Smartphone
+                      size={16}
+                      color={
+                        workspaceMode === "mobile_only"
+                          ? colors.primary
+                          : colors.mutedForeground
+                      }
+                    />
+                    <Text
+                      numberOfLines={1}
+                      style={[
+                        typography.caption,
+                        {
+                          color:
+                            workspaceMode === "mobile_only"
+                              ? colors.foreground
+                              : colors.mutedForeground,
+                          fontFamily: fontFamilies.semibold,
+                        },
+                      ]}
+                    >
+                      Offline
+                    </Text>
+                  </Pressable>
+                </View>
+              ) : null}
+
               {sessionExpiredReason && !errorInfo ? (
                 <InlineErrorBanner
                   message={sessionExpiredReason}
@@ -396,41 +375,12 @@ export default function SignInScreen() {
                 />
               ) : null}
 
-              {workspaceMode === "synced" && !challengeToken ? (
-                <View
-                  style={{
-                    flexDirection: "row",
-                    alignItems: "center",
-                    gap: 8,
-                    backgroundColor: colors.muted,
-                    borderColor: colors.border,
-                    borderWidth: 1,
-                    borderRadius: radii.lg,
-                    paddingHorizontal: spacing.md,
-                    paddingVertical: spacing.sm,
-                  }}
-                >
-                  <Server size={14} color={colors.primary} />
-                  <Text
-                    numberOfLines={1}
-                    style={[
-                      typography.micro,
-                      { color: colors.mutedForeground, flex: 1 },
-                    ]}
-                  >
-                    {isResolvingServerUrl
-                      ? "Fetching platform server URL..."
-                      : serverUrl
-                        ? `Platform Server: ${serverUrl}`
-                        : "Connected to managed cloud platform"}
-                  </Text>
-                </View>
-              ) : null}
-
               {challengeToken ? (
                 <>
-                  <Text style={[typography.body, { color: colors.mutedForeground }]}>
-                    Enter the 6-digit security code sent to{" "}
+                  <Text
+                    style={[typography.body, { color: colors.mutedForeground }]}
+                  >
+                    Enter the 6-digit code sent to{" "}
                     <Text
                       style={{
                         color: colors.foreground,
@@ -441,33 +391,42 @@ export default function SignInScreen() {
                     </Text>
                     .
                   </Text>
+
                   <Input
                     value={otpCode}
                     onChangeText={setOtpCode}
-                    placeholder="123456"
+                    placeholder="6-digit code"
                     keyboardType="number-pad"
+                    textContentType="oneTimeCode"
+                    autoComplete="sms-otp"
                     maxLength={6}
-                    leftIcon={<KeyRound size={17} color={colors.mutedForeground} />}
+                    returnKeyType="done"
+                    onSubmitEditing={() => void handleVerifyTwoFactor()}
+                    leftIcon={
+                      <KeyRound size={18} color={colors.mutedForeground} />
+                    }
                   />
+
                   <Button
                     title="Verify & Sign In"
                     size="lg"
                     loading={submitting}
                     onPress={() => void handleVerifyTwoFactor()}
                   />
-                  <View style={styles.presetRow}>
+
+                  <View style={styles.secondaryRow}>
                     <Button
                       title="Resend Code"
                       variant="outline"
-                      size="sm"
-                      style={{ flex: 1 }}
+                      size="md"
+                      style={styles.flex}
                       disabled={submitting}
                       onPress={() => void handleResendCode()}
                     />
                     <Button
                       title="Back"
                       variant="ghost"
-                      size="sm"
+                      size="md"
                       onPress={() => {
                         setChallengeToken(null);
                         setOtpCode("");
@@ -482,7 +441,10 @@ export default function SignInScreen() {
                     <Text
                       style={[
                         typography.caption,
-                        { color: colors.foreground, fontFamily: fontFamilies.semibold },
+                        {
+                          color: colors.foreground,
+                          fontFamily: fontFamilies.semibold,
+                        },
                       ]}
                     >
                       Username or Email
@@ -490,15 +452,16 @@ export default function SignInScreen() {
                     <Input
                       value={identifier}
                       onChangeText={setIdentifier}
-                      placeholder={
-                        workspaceMode === "synced"
-                          ? "owner@yourstore.com or username"
-                          : "frebbytech or inventorypro@frebbytech.com"
-                      }
+                      placeholder="Enter username or email"
                       autoCapitalize="none"
                       autoCorrect={false}
+                      autoComplete="username"
+                      textContentType="username"
                       returnKeyType="next"
-                      leftIcon={<User size={18} color={colors.mutedForeground} />}
+                      onSubmitEditing={() => passwordInputRef.current?.focus()}
+                      leftIcon={
+                        <User size={18} color={colors.mutedForeground} />
+                      }
                     />
                   </View>
 
@@ -506,121 +469,88 @@ export default function SignInScreen() {
                     <Text
                       style={[
                         typography.caption,
-                        { color: colors.foreground, fontFamily: fontFamilies.semibold },
+                        {
+                          color: colors.foreground,
+                          fontFamily: fontFamilies.semibold,
+                        },
                       ]}
                     >
                       Password
                     </Text>
                     <Input
+                      ref={passwordInputRef}
                       value={password}
                       onChangeText={setPassword}
                       placeholder="Enter password"
-                      secureTextEntry
+                      secureTextEntry={!showPassword}
                       autoCapitalize="none"
                       autoCorrect={false}
+                      autoComplete="current-password"
+                      textContentType="password"
                       returnKeyType="done"
                       onSubmitEditing={() => void handleSubmit()}
-                      leftIcon={<Lock size={18} color={colors.mutedForeground} />}
+                      leftIcon={
+                        <Lock size={18} color={colors.mutedForeground} />
+                      }
+                      rightSlot={
+                        <Pressable
+                          onPress={() => setShowPassword((prev) => !prev)}
+                          hitSlop={8}
+                          accessibilityRole="button"
+                          accessibilityLabel={
+                            showPassword ? "Hide password" : "Show password"
+                          }
+                          style={styles.eyeButton}
+                        >
+                          {showPassword ? (
+                            <EyeOff size={18} color={colors.mutedForeground} />
+                          ) : (
+                            <Eye size={18} color={colors.mutedForeground} />
+                          )}
+                        </Pressable>
+                      }
                     />
                   </View>
 
-                  {workspaceMode === "synced" ? (
-                    showWorkspaceSlug ? (
-                      <View style={{ gap: spacing.xs }}>
-                        <Text
-                          style={[
-                            typography.caption,
-                            {
-                              color: colors.foreground,
-                              fontFamily: fontFamilies.semibold,
-                            },
-                          ]}
-                        >
-                          Workspace Code
-                        </Text>
-                        <Input
-                          value={workspaceSlug}
-                          onChangeText={setWorkspaceSlug}
-                          placeholder="e.g. frebbytech-store"
-                          autoCapitalize="none"
-                          autoCorrect={false}
-                          leftIcon={
-                            <Building2 size={17} color={colors.mutedForeground} />
-                          }
-                        />
-                      </View>
-                    ) : (
-                      <Pressable onPress={() => setShowWorkspaceSlug(true)}>
-                        <Text
-                          style={[
-                            typography.micro,
-                            {
-                              color: colors.primary,
-                              fontFamily: fontFamilies.semibold,
-                            },
-                          ]}
-                        >
-                          + Sign in with a specific Workspace Code
-                        </Text>
-                      </Pressable>
-                    )
+                  {workspaceMode === "synced" && showWorkspaceSlug ? (
+                    <View style={{ gap: spacing.xs }}>
+                      <Text
+                        style={[
+                          typography.caption,
+                          {
+                            color: colors.foreground,
+                            fontFamily: fontFamilies.semibold,
+                          },
+                        ]}
+                      >
+                        Workspace Code
+                      </Text>
+                      <Input
+                        value={workspaceSlug}
+                        onChangeText={setWorkspaceSlug}
+                        placeholder="Enter workspace code"
+                        autoCapitalize="none"
+                        autoCorrect={false}
+                        returnKeyType="done"
+                        onSubmitEditing={() => void handleSubmit()}
+                        leftIcon={
+                          <Building2 size={18} color={colors.mutedForeground} />
+                        }
+                      />
+                    </View>
                   ) : null}
 
                   <Button
-                    title={
-                      workspaceMode === "synced"
-                        ? "Sign In & Sync"
-                        : "Sign In Offline"
-                    }
+                    title="Sign In"
                     size="lg"
                     loading={submitting}
-                    leftIcon={<LogIn size={17} color="#FFFFFF" />}
+                    style={{ marginTop: spacing.xs }}
                     onPress={() => void handleSubmit()}
                   />
                 </>
               )}
-            </CardContent>
-          </Card>
-
-          {/* Seeded SQLite Accounts only shown in Mobile-Only mode */}
-          {workspaceMode === "mobile_only" ? (
-            <Card>
-              <CardHeader bordered>
-                <CardTitle>Seeded SQLite accounts</CardTitle>
-              </CardHeader>
-              <CardContent style={{ paddingTop: spacing.md, gap: spacing.sm }}>
-                <Text
-                  style={[typography.caption, { color: colors.mutedForeground }]}
-                >
-                  Tap an account below to pre-fill local device credentials:
-                </Text>
-                <View style={styles.presetRow}>
-                  <Button
-                    title="Admin (frebbytech)"
-                    variant="outline"
-                    size="sm"
-                    style={{ flex: 1 }}
-                    onPress={() => {
-                      setIdentifier("frebbytech");
-                      setPassword("Admin123!");
-                      setErrorInfo(null);
-                    }}
-                  />
-                  <Button
-                    title="Cashier (kwame)"
-                    variant="outline"
-                    size="sm"
-                    style={{ flex: 1 }}
-                    onPress={() => {
-                      setIdentifier("kwame");
-                      setPassword("Staff123!");
-                      setErrorInfo(null);
-                    }}
-                  />
-                </View>
-              </CardContent>
-            </Card>
-          ) : null}
+            </View>
+          </View>
         </ScrollView>
       </KeyboardAvoidingView>
     </SafeAreaView>
@@ -631,55 +561,77 @@ const styles = StyleSheet.create({
   safe: {
     flex: 1,
   },
+  flex: {
+    flex: 1,
+  },
   scrollContent: {
     flexGrow: 1,
-    justifyContent: "center",
   },
-  topActions: {
+  topRow: {
     flexDirection: "row",
-    alignItems: "center",
-    justifyContent: "space-between",
+    justifyContent: "flex-end",
   },
   themeBtn: {
-    width: 36,
-    height: 36,
+    width: 44,
+    height: 44,
     borderWidth: 1,
     alignItems: "center",
     justifyContent: "center",
   },
+  centerContainer: {
+    flex: 1,
+    justifyContent: "center",
+    width: "100%",
+    maxWidth: 440,
+    alignSelf: "center",
+    gap: 24,
+    paddingBottom: 24,
+  },
   brandBlock: {
-    gap: 8,
+    alignItems: "center",
+    gap: 6,
   },
   brandIcon: {
-    width: 52,
-    height: 52,
+    width: 56,
+    height: 56,
     borderWidth: 1,
     alignItems: "center",
     justifyContent: "center",
     marginBottom: 4,
   },
+  brandTitle: {
+    textAlign: "center",
+  },
+  brandSubtitle: {
+    textAlign: "center",
+  },
+  formCard: {
+    borderWidth: 1,
+  },
   modeSwitcher: {
     flexDirection: "row",
     padding: 4,
-    borderWidth: 1,
     gap: 4,
   },
   modeBtn: {
     flex: 1,
+    minHeight: 44,
     flexDirection: "row",
     alignItems: "center",
     justifyContent: "center",
     gap: 6,
-    paddingVertical: 10,
+    paddingHorizontal: 12,
   },
-  errorBox: {
+  eyeButton: {
+    width: 44,
+    height: 44,
+    alignItems: "center",
+    justifyContent: "center",
+    marginRight: -6,
+  },
+  secondaryRow: {
     flexDirection: "row",
     alignItems: "center",
-    gap: 8,
-    borderWidth: 1,
-  },
-  presetRow: {
-    flexDirection: "row",
     gap: 8,
   },
 });
