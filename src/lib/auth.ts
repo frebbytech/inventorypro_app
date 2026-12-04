@@ -11,7 +11,9 @@ import {
   ensureMultiTenantSchema,
   normalizeSlug,
   normalizeTenantAccessMode,
+  resetMultiTenantSchemaCache,
 } from "@/lib/tenant";
+import { rebuildSettingsWithoutLegacyChannelCheck } from "@/lib/tenant-schema";
 import { ensureBaseTables } from "@/lib/base-schema";
 import {
   getJwtSigningSecretBytes,
@@ -530,69 +532,84 @@ export async function registerWorkspaceAccount(input: {
   const tenantId = generateId("tnt");
   const adminId = generateId();
   const passwordHash = await hashPassword(password);
+  const accessModeTrimmed = accessMode;
   const nowIso = new Date().toISOString();
 
-  const trx = await db.transaction();
-  try {
-    await trx("tenants").insert({
-      id: tenantId,
-      name: storeName,
-      slug: candidateSlug,
-      owner_user_id: adminId,
-      status: "active",
-      access_mode: accessMode,
-      created_at: nowIso,
-      updated_at: nowIso,
-    });
+  const attemptCreate = async () => {
+    const trx = await db.transaction();
+    try {
+      await trx("tenants").insert({
+        id: tenantId,
+        name: storeName,
+        slug: candidateSlug,
+        owner_user_id: adminId,
+        status: "active",
+        access_mode: accessModeTrimmed,
+        created_at: nowIso,
+        updated_at: nowIso,
+      });
 
-    await trx("users").insert({
-      id: adminId,
-      tenant_id: tenantId,
-      username,
-      email,
-      firstname: input.firstname?.trim() || "Store",
-      lastname: input.lastname?.trim() || "Owner",
-      phonenumber: input.phonenumber?.trim() || null,
-      role: "admin",
-      password_hash: passwordHash,
-      created_at: nowIso,
-      updated_at: nowIso,
-    });
-
-    const settingsRow = buildDefaultSettingsRow({
-      userId: adminId,
-      tenantId,
-      businessName: storeName,
-      businessEmail: email,
-      businessPhone: input.phonenumber?.trim() || "",
-      businessAddress: input.businessAddress?.trim() || "",
-    });
-    if (input.currency) {
-      settingsRow.currency = input.currency;
-    }
-
-    await trx("settings").insert(settingsRow);
-
-    await trx.commit();
-
-    return {
-      tenant: { id: tenantId, name: storeName, slug: candidateSlug },
-      user: {
+      await trx("users").insert({
         id: adminId,
         tenant_id: tenantId,
-        tenant_name: storeName,
-        tenant_slug: candidateSlug,
         username,
         email,
         firstname: input.firstname?.trim() || "Store",
         lastname: input.lastname?.trim() || "Owner",
-        phonenumber: input.phonenumber?.trim() || "",
+        phonenumber: input.phonenumber?.trim() || null,
         role: "admin",
-        last_login_at: new Date().toISOString(),
-      },
-    };
-  } catch (err) {
-    await trx.rollback();
+        password_hash: passwordHash,
+        created_at: nowIso,
+        updated_at: nowIso,
+      });
+
+      const settingsRow = buildDefaultSettingsRow({
+        userId: adminId,
+        tenantId,
+        businessName: storeName,
+        businessEmail: email,
+        businessPhone: input.phonenumber?.trim() || "",
+        businessAddress: input.businessAddress?.trim() || "",
+      });
+      if (input.currency) {
+        settingsRow.currency = input.currency;
+      }
+
+      await trx("settings").insert(settingsRow);
+
+      await trx.commit();
+
+      return {
+        tenant: { id: tenantId, name: storeName, slug: candidateSlug },
+        user: {
+          id: adminId,
+          tenant_id: tenantId,
+          tenant_name: storeName,
+          tenant_slug: candidateSlug,
+          username,
+          email,
+          firstname: input.firstname?.trim() || "Store",
+          lastname: input.lastname?.trim() || "Owner",
+          phonenumber: input.phonenumber?.trim() || "",
+          role: "admin" as const,
+          last_login_at: new Date().toISOString(),
+        },
+      };
+    } catch (err) {
+      await trx.rollback();
+      throw err;
+    }
+  };
+
+  try {
+    return await attemptCreate();
+  } catch (err: unknown) {
+    const msg = err instanceof Error ? err.message : String(err || "");
+    if (/CHECK constraint failed/i.test(msg) && /eod_channels|member_sale_alert_channels/i.test(msg)) {
+      await rebuildSettingsWithoutLegacyChannelCheck(db);
+      resetMultiTenantSchemaCache();
+      return await attemptCreate();
+    }
     throw err;
   }
 }

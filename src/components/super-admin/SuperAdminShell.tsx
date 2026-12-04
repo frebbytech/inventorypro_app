@@ -1,6 +1,7 @@
 "use client";
 
 import React, { useEffect, useState } from "react";
+import Image from "next/image";
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import { useTheme } from "next-themes";
@@ -12,12 +13,21 @@ import {
   LogOut,
   Menu,
   Moon,
-  Shield,
   Sun,
   X,
 } from "lucide-react";
 import { logoutSuperAdmin } from "@/actions/super-admin";
 import type { SuperAdminSession } from "@/lib/super-admin";
+import {
+  AlertDialog,
+  AlertDialogAction,
+  AlertDialogCancel,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogTitle,
+} from "@/components/ui/alert-dialog";
 import { Button } from "@/components/ui/button";
 
 interface SuperAdminShellProps {
@@ -55,6 +65,7 @@ export default function SuperAdminShell({
   const { resolvedTheme, setTheme } = useTheme();
   const [mounted, setMounted] = useState(false);
   const [mobileNavOpen, setMobileNavOpen] = useState(false);
+  const [logoutDialogOpen, setLogoutDialogOpen] = useState(false);
   const [signingOut, setSigningOut] = useState(false);
 
   useEffect(() => {
@@ -71,6 +82,7 @@ export default function SuperAdminShell({
     setSigningOut(true);
     try {
       await logoutSuperAdmin();
+      setLogoutDialogOpen(false);
       router.replace("/super-admin/login");
       router.refresh();
     } finally {
@@ -82,8 +94,15 @@ export default function SuperAdminShell({
     <div className="flex h-full flex-col justify-between bg-card text-card-foreground">
       <div>
         <div className="flex h-14 items-center gap-2.5 border-b border-border px-5">
-          <div className="flex h-7 w-7 items-center justify-center rounded-md bg-primary text-primary-foreground">
-            <Shield className="h-4 w-4" />
+          <div className="relative h-7 w-7 shrink-0">
+            <Image
+              src="/assets/aistudio/logo2-removebg-preview_54cb99db.png"
+              alt="InventoryPro Logo"
+              fill
+              sizes="28px"
+              className="object-contain"
+              priority
+            />
           </div>
           <div className="min-w-0">
             <p className="truncate text-sm font-semibold leading-none">
@@ -134,9 +153,9 @@ export default function SuperAdminShell({
           type="button"
           variant="outline"
           size="sm"
-          onClick={handleSignOut}
+          onClick={() => setLogoutDialogOpen(true)}
           disabled={signingOut}
-          className="w-full justify-start gap-2 text-xs"
+          className="w-full justify-start gap-2 text-xs hover:border-destructive/40 hover:bg-destructive/10 hover:text-destructive"
         >
           <LogOut className="h-3.5 w-3.5" />
           <span>{signingOut ? "Signing out..." : "Sign Out"}</span>
@@ -247,6 +266,34 @@ export default function SuperAdminShell({
           {children}
         </main>
       </div>
+
+      <AlertDialog
+        open={logoutDialogOpen}
+        onOpenChange={(open) => !signingOut && setLogoutDialogOpen(open)}
+      >
+        <AlertDialogContent>
+          <AlertDialogHeader>
+            <AlertDialogTitle>Sign out of Super Admin?</AlertDialogTitle>
+            <AlertDialogDescription>
+              You will be signed out of the Super Admin control console and
+              returned to the operator sign-in screen.
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <AlertDialogCancel disabled={signingOut}>Cancel</AlertDialogCancel>
+            <AlertDialogAction
+              disabled={signingOut}
+              onClick={(e) => {
+                e.preventDefault();
+                void handleSignOut();
+              }}
+              className="bg-destructive text-white hover:bg-destructive/90"
+            >
+              {signingOut ? "Signing out…" : "Sign Out"}
+            </AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
     </div>
   );
 }

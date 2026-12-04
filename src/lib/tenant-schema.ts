@@ -72,6 +72,148 @@ async function getSqliteTableSql(
   return String(row?.sql || "");
 }
 
+export function hasLegacySettingsChannelCheck(sql: string): boolean {
+  if (!sql) return false;
+  return /check\s*\([^)]*\b(?:eod_channels|member_sale_alert_channels)\b[^)]*\bin\s*\(/i.test(
+    sql,
+  );
+}
+
+export async function rebuildSettingsWithoutLegacyChannelCheck(
+  knexOrDb: Knex,
+): Promise<void> {
+  const settingsSql = await getSqliteTableSql(knexOrDb, "settings");
+  if (!settingsSql || !hasLegacySettingsChannelCheck(settingsSql)) {
+    return;
+  }
+
+  await knexOrDb.raw("PRAGMA foreign_keys = OFF").catch(() => {});
+  try {
+    await knexOrDb.raw(`DROP TABLE IF EXISTS settings_mt_tmp`);
+    await knexOrDb.schema.createTable("settings_mt_tmp", (table) => {
+      table.string("id", 36).primary();
+      table
+        .string("tenant_id", 64)
+        .notNullable()
+        .defaultTo(DEFAULT_TENANT_ID);
+      table.string("user_id", 36).notNullable();
+      table.text("logo").defaultTo("");
+      table.string("business_name", 255).defaultTo(null);
+      table.text("business_address").defaultTo(null);
+      table.string("business_phone", 50).defaultTo(null);
+      table.string("business_email", 255).defaultTo(null);
+      table.string("currency", 10).defaultTo("GHS");
+      table.decimal("tax_rate", 5, 2).defaultTo(0.0);
+      table.string("language", 10).defaultTo("en");
+      table.string("business_opening_time").defaultTo("08:00");
+      table.string("business_closing_time").defaultTo("18:00");
+      table.text("business_hours_schedule").defaultTo("[]");
+      table.text("business_hours_notes").defaultTo("");
+      table.boolean("business_24_7").defaultTo(false);
+      table.boolean("eod_report_enabled").defaultTo(true);
+      table.string("eod_business_closing_time").defaultTo("18:00");
+      table.text("eod_channels").defaultTo('["in_app","email","sms"]');
+      table.string("eod_admin_email").nullable();
+      table.string("eod_admin_phone").nullable();
+      table.string("theme", 20).defaultTo("system");
+      table.string("accent_color", 20).defaultTo("blue");
+      table.integer("notification_email").defaultTo(1);
+      table.integer("notification_push").defaultTo(1);
+      table.integer("notification_sms").defaultTo(0);
+      table.boolean("member_sale_alert_enabled").defaultTo(false);
+      table.text("member_sale_alert_channels").defaultTo('["in_app"]');
+      table.boolean("stock_audio_alert").defaultTo(true);
+      table.float("stock_audio_volume").defaultTo(0.5);
+      table.string("stock_audio_tone").defaultTo("chime");
+      table.integer("stock_alert_threshold").defaultTo(5);
+      table.string("printer_device_name").defaultTo("");
+      table.integer("print_after_sale").defaultTo(0);
+      table.string("paper_size", 20).defaultTo("thermal_80mm");
+      table.timestamp("created_at").defaultTo(knexOrDb.fn.now());
+      table.timestamp("updated_at").defaultTo(knexOrDb.fn.now());
+    });
+
+    const colsInfo = await knexOrDb.raw(`PRAGMA table_info(settings)`);
+    const existingCols = new Set(
+      (Array.isArray(colsInfo) ? colsInfo : colsInfo?.rows || []).map(
+        (c: any) => String(c.name),
+      ),
+    );
+
+    const orderedCols = [
+      "id",
+      "tenant_id",
+      "user_id",
+      "logo",
+      "business_name",
+      "business_address",
+      "business_phone",
+      "business_email",
+      "currency",
+      "tax_rate",
+      "language",
+      "business_opening_time",
+      "business_closing_time",
+      "business_hours_schedule",
+      "business_hours_notes",
+      "business_24_7",
+      "eod_report_enabled",
+      "eod_business_closing_time",
+      "eod_channels",
+      "eod_admin_email",
+      "eod_admin_phone",
+      "theme",
+      "accent_color",
+      "notification_email",
+      "notification_push",
+      "notification_sms",
+      "member_sale_alert_enabled",
+      "member_sale_alert_channels",
+      "stock_audio_alert",
+      "stock_audio_volume",
+      "stock_audio_tone",
+      "stock_alert_threshold",
+      "printer_device_name",
+      "print_after_sale",
+      "paper_size",
+      "created_at",
+      "updated_at",
+    ].filter((c) => existingCols.has(c));
+
+    if (orderedCols.length > 0) {
+      const selectCols = orderedCols.map((c) => {
+        if (c === "tenant_id") {
+          return `COALESCE(NULLIF(TRIM("tenant_id"), ''), '${DEFAULT_TENANT_ID}') as tenant_id`;
+        }
+        if (c === "eod_channels") {
+          return `CASE WHEN "eod_channels" IN ('in_app', 'email', 'sms') THEN '["' || "eod_channels" || '"]' ELSE COALESCE(NULLIF(TRIM("eod_channels"), ''), '["in_app","email","sms"]') END as eod_channels`;
+        }
+        if (c === "member_sale_alert_channels") {
+          return `CASE WHEN "member_sale_alert_channels" IN ('in_app', 'email', 'sms') THEN '["' || "member_sale_alert_channels" || '"]' ELSE COALESCE(NULLIF(TRIM("member_sale_alert_channels"), ''), '["in_app"]') END as member_sale_alert_channels`;
+        }
+        return `"${c}"`;
+      });
+
+      await knexOrDb.raw(
+        `INSERT INTO settings_mt_tmp (${orderedCols.map((c) => `"${c}"`).join(", ")}) SELECT ${selectCols.join(", ")} FROM settings`,
+      );
+    }
+
+    await knexOrDb.raw(`DROP TABLE settings`);
+    await knexOrDb.raw(`ALTER TABLE settings_mt_tmp RENAME TO settings`);
+    await knexOrDb
+      .raw(`CREATE UNIQUE INDEX IF NOT EXISTS settings_user_id ON settings(user_id)`)
+      .catch(() => {});
+    await knexOrDb
+      .raw(
+        `CREATE INDEX IF NOT EXISTS settings_idx_tenant_id ON settings(tenant_id)`,
+      )
+      .catch(() => {});
+  } finally {
+    await knexOrDb.raw("PRAGMA foreign_keys = ON").catch(() => {});
+  }
+}
+
 async function rebuildUsersForMultiTenancy(knexOrDb: Knex) {
   // Drop any standalone single-column unique index on `users(username)` created by Knex in SQLite
   const userIndexRows = await knexOrDb("sqlite_master")
@@ -781,6 +923,7 @@ export async function applyMultiTenantSchema(knexOrDb: Knex): Promise<void> {
       hasSettingsMemberSaleAlertChannels,
       hasUserSessionsTenant,
       vCatalogRow,
+      settingsTableRow,
       defaultTenant,
     ] = await Promise.all([
       knexOrDb.schema.hasTable("tenants"),
@@ -796,10 +939,14 @@ export async function applyMultiTenantSchema(knexOrDb: Knex): Promise<void> {
       knexOrDb("sqlite_master")
         .where({ type: "view", name: "v_product_catalog" })
         .first("sql"),
+      knexOrDb("sqlite_master")
+        .where({ type: "table", name: "settings" })
+        .first("sql"),
       knexOrDb("tenants").where("id", DEFAULT_TENANT_ID).first("id").catch(() => null),
     ]);
 
     const catalogSql = String(vCatalogRow?.sql || "");
+    const settingsSql = String(settingsTableRow?.sql || "");
     if (
       hasTenants &&
       hasTenantsAccessMode &&
@@ -812,6 +959,7 @@ export async function applyMultiTenantSchema(knexOrDb: Knex): Promise<void> {
       hasSettingsMemberSaleAlertChannels &&
       hasUserSessionsTenant &&
       defaultTenant?.id &&
+      !hasLegacySettingsChannelCheck(settingsSql) &&
       catalogSql.includes("tenant_id") &&
       catalogSql.includes("low_stock_threshold") &&
       catalogSql.includes("version")
@@ -1065,6 +1213,7 @@ export async function applyMultiTenantSchema(knexOrDb: Knex): Promise<void> {
   }
 
   await rebuildUsersForMultiTenancy(knexOrDb);
+  await rebuildSettingsWithoutLegacyChannelCheck(knexOrDb);
   await rebuildTableWithCompositeUnique(knexOrDb);
   await rebuildTenantScopedViews(knexOrDb);
 }

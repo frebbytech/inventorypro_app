@@ -136,6 +136,21 @@ test.describe("Super Admin Tenant Provisioning & Access Mode Governance", () => 
       page.getByText(/nanaakwasi-8d50e\.firebasestorage\.app/i).first(),
     ).toBeVisible();
 
+    // 8. Verify Super Admin sidebar Sign Out confirmation dialog (cancel + confirm)
+    await page.getByRole("button", { name: /^sign out$/i }).click();
+    const logoutDialog = page.getByRole("alertdialog", {
+      name: /sign out of super admin\?/i,
+    });
+    await expect(logoutDialog).toBeVisible();
+    await logoutDialog.getByRole("button", { name: /cancel/i }).click();
+    await expect(logoutDialog).toBeHidden();
+    await expect(page).toHaveURL(/\/super-admin\/ops/);
+
+    await page.getByRole("button", { name: /^sign out$/i }).click();
+    await expect(logoutDialog).toBeVisible();
+    await logoutDialog.getByRole("button", { name: /^sign out$/i }).click();
+    await expect(page).toHaveURL(/\/super-admin\/login/, { timeout: 15_000 });
+
     errors.assertNoFatalErrors("super-admin governance and production ops flow");
   });
 });
