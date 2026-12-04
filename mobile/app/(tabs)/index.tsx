@@ -96,9 +96,7 @@ export default function TodayScreen() {
       <DemoBanner
         title="Today"
         subtitle={
-          store
-            ? `${store.storeName}${store.storeAddress ? ` · ${store.storeAddress}` : ""}`
-            : "Inventory Pro · Kumasi"
+          store?.storeName ? store.storeName : "Inventory Pro · Kumasi"
         }
       />
 

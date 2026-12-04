@@ -13,7 +13,10 @@ import {
   normalizeTenantAccessMode,
 } from "@/lib/tenant";
 import { ensureBaseTables } from "@/lib/base-schema";
-import { getJwtSigningSecretBytes } from "@/lib/env-secrets";
+import {
+  getJwtSigningSecretBytes,
+  isPlaceholderSecret,
+} from "@/lib/env-secrets";
 
 export const COOKIE_NAME = process.env.COOKIE_NAME || "auth_session";
 
@@ -107,10 +110,20 @@ export async function ensureAuthSchema() {
           .where("role", "admin")
           .first("id");
 
-        if (!existingAdmin) {
-          const defaultHash = await hashPassword(
-            process.env.INITIAL_ADMIN_PASSWORD || "Admin123!",
-          );
+        const rawInitialAdminPwd = process.env.INITIAL_ADMIN_PASSWORD || "";
+        const allowDefaultSeed = process.env.NODE_ENV !== "production";
+        const effectiveInitialAdminPwd =
+          rawInitialAdminPwd &&
+          (allowDefaultSeed ||
+            (!isPlaceholderSecret(rawInitialAdminPwd) &&
+              rawInitialAdminPwd.trim().length >= 8))
+            ? rawInitialAdminPwd
+            : allowDefaultSeed
+              ? "Admin123!"
+              : null;
+
+        if (!existingAdmin && effectiveInitialAdminPwd) {
+          const defaultHash = await hashPassword(effectiveInitialAdminPwd);
 
           await db.transaction(async (trx) => {
             const adminUser = await trx("users").where("role", "admin").first("id");

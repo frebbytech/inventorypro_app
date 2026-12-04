@@ -25,6 +25,7 @@
     "test:e2e": "playwright test",
     "ops:check": "node scripts/ops-preflight.mjs",
     "ops:check:strict": "node scripts/ops-preflight.mjs --strict",
+    "ops:setup-env": "node scripts/setup-prod-env.mjs",
     "ops:verify-eas": "node scripts/verify-eas-secrets.mjs",
     "ops:verify-eas:strict": "node scripts/verify-eas-secrets.mjs --eas-cli --profile production --strict",
     "electron:deps": "electron-builder install-app-deps"

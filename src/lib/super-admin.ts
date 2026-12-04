@@ -5,10 +5,10 @@ import db from "@/db/knex";
 import { hashPassword, verifyPassword, ensureAuthSchema } from "@/lib/auth";
 import { ensureSecuritySchema } from "@/lib/security";
 import { ensureMultiTenantSchema } from "@/lib/tenant";
-import { getJwtSigningSecretBytes } from "@/lib/env-secrets";
+import { getJwtSigningSecretBytes, isPlaceholderSecret } from "@/lib/env-secrets";
 
 export const SUPER_ADMIN_COOKIE_NAME = "super_admin_session";
-const ROOT_SUPER_ADMIN_ID = "super-admin-root";
+export const ROOT_SUPER_ADMIN_ID = "super-admin-root";
 
 export interface SuperAdminSession {
   id: string;
@@ -32,6 +32,27 @@ async function ensurePlatformSettingsTable(): Promise<void> {
       table.timestamp("updated_at").nullable();
     });
   }
+}
+
+export function getConfiguredSuperAdminSeedPassword(): {
+  password: string | null;
+  hasExplicitEnv: boolean;
+} {
+  const isProduction = process.env.NODE_ENV === "production";
+  const rawEnv = process.env.SUPER_ADMIN_PASSWORD || "";
+  const validExplicit =
+    Boolean(rawEnv.trim()) &&
+    (!isProduction || (!isPlaceholderSecret(rawEnv) && rawEnv.trim().length >= 8));
+
+  if (validExplicit) {
+    return { password: rawEnv, hasExplicitEnv: true };
+  }
+
+  if (isProduction) {
+    return { password: null, hasExplicitEnv: false };
+  }
+
+  return { password: "SuperAdmin123!", hasExplicitEnv: false };
 }
 
 async function initSuperAdminSchema(): Promise<void> {
@@ -83,9 +104,8 @@ async function initSuperAdminSchema(): Promise<void> {
   ).toLowerCase();
   const configuredUsername =
     process.env.SUPER_ADMIN_USERNAME?.trim() || "superadmin";
-  const configuredPassword =
-    process.env.SUPER_ADMIN_PASSWORD || "SuperAdmin123!";
-  const hasExplicitPasswordEnv = Boolean(process.env.SUPER_ADMIN_PASSWORD);
+  const { password: configuredPassword, hasExplicitEnv: hasExplicitPasswordEnv } =
+    getConfiguredSuperAdminSeedPassword();
 
   const existing = await db("super_admins")
     .where("id", ROOT_SUPER_ADMIN_ID)
@@ -94,6 +114,12 @@ async function initSuperAdminSchema(): Promise<void> {
     .first();
 
   if (!existing) {
+    if (!configuredPassword) {
+      // Production with no valid SUPER_ADMIN_PASSWORD configured:
+      // do not seed a static default credential; operator must claim first-run setup
+      // or configure SUPER_ADMIN_PASSWORD in the runtime environment.
+      return;
+    }
     const anySuperAdmin = await db("super_admins").first("id");
     if (!anySuperAdmin) {
       const passwordHash = await hashPassword(configuredPassword);
@@ -122,7 +148,7 @@ async function initSuperAdminSchema(): Promise<void> {
     ) {
       updates.username = configuredUsername;
     }
-    if (hasExplicitPasswordEnv) {
+    if (hasExplicitPasswordEnv && configuredPassword) {
       const matches = await verifyPassword(
         configuredPassword,
         String(existing.password_hash || ""),
@@ -149,6 +175,19 @@ export async function ensureSuperAdminSchema(): Promise<void> {
       throw err;
     });
   return globalForSuperAdmin.__inventoryProSuperAdminSchemaPromise;
+}
+
+export async function getSuperAdminBootstrapState(): Promise<{
+  bootstrapRequired: boolean;
+  hasExplicitPasswordEnv: boolean;
+}> {
+  await ensureSuperAdminSchema();
+  const anyAdmin = await db("super_admins").first("id");
+  const { hasExplicitEnv } = getConfiguredSuperAdminSeedPassword();
+  return {
+    bootstrapRequired: !anyAdmin,
+    hasExplicitPasswordEnv: hasExplicitEnv,
+  };
 }
 
 const MOBILE_SERVER_URL_KEY = "mobile_server_url";

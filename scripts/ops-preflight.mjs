@@ -354,6 +354,12 @@ if (/^(libsql|https?|wss?):\/\//i.test(dbUrl)) {
       : "[WARN] Remote DATABASE_URL configured without DATABASE_AUTH_TOKEN",
   );
   if (!tokenPresent && strict) criticalFailures += 1;
+} else if (process.env.VERCEL) {
+  const prefix = strict ? "[FAIL]" : "[WARN]";
+  console.log(
+    `${prefix} Vercel deployment detected without remote Turso/libSQL DATABASE_URL (local SQLite is ephemeral)`,
+  );
+  if (strict) criticalFailures += 1;
 } else {
   console.log(
     `[INFO] Database target: local SQLite (${dbUrl || "./inventory_pro.db"})`,
@@ -361,12 +367,14 @@ if (/^(libsql|https?|wss?):\/\//i.test(dbUrl)) {
 }
 
 const firebaseConfigPath = path.join(root, "firebase-applet-config.json");
+let firebaseProjectId = (process.env.FIREBASE_PROJECT_ID || "").trim();
 let firebaseBucket = (process.env.FIREBASE_STORAGE_BUCKET || "").trim();
-if (!firebaseBucket && fs.existsSync(firebaseConfigPath)) {
+if (fs.existsSync(firebaseConfigPath)) {
   try {
     const fb = JSON.parse(fs.readFileSync(firebaseConfigPath, "utf8"));
     if (fb?.projectId && fb.projectId !== "remixed-project-id") {
-      firebaseBucket = String(fb?.storageBucket || "").trim();
+      if (!firebaseProjectId) firebaseProjectId = String(fb.projectId).trim();
+      if (!firebaseBucket) firebaseBucket = String(fb?.storageBucket || "").trim();
     }
   } catch {
     // ignore malformed json
@@ -380,6 +388,56 @@ if (firebaseBucket) {
     "[WARN] Firebase Storage bucket unbound (configure firebase-applet-config.json or FIREBASE_STORAGE_BUCKET)",
   );
   if (strict) criticalFailures += 1;
+}
+
+const firebaseRequired =
+  Boolean(process.env.VERCEL) ||
+  process.env.FIREBASE_STORAGE_REQUIRED === "true";
+const rawServiceJson = (process.env.FIREBASE_SERVICE_ACCOUNT_JSON || "").trim();
+const fbClientEmail = (process.env.FIREBASE_CLIENT_EMAIL || "").trim();
+const fbPrivateKey = (process.env.FIREBASE_PRIVATE_KEY || "").trim();
+
+let firebaseCredsValid = false;
+let firebaseCredsNote = "";
+if (rawServiceJson) {
+  try {
+    const parsedSa = JSON.parse(rawServiceJson);
+    const hasSaFields = Boolean(
+      (parsedSa.project_id || parsedSa.projectId) &&
+        (parsedSa.client_email || parsedSa.clientEmail) &&
+        (parsedSa.private_key || parsedSa.privateKey),
+    );
+    if (hasSaFields) {
+      firebaseCredsValid = true;
+      firebaseCredsNote = "FIREBASE_SERVICE_ACCOUNT_JSON configured";
+    } else {
+      firebaseCredsNote =
+        "FIREBASE_SERVICE_ACCOUNT_JSON is missing project_id, client_email, or private_key";
+    }
+  } catch {
+    firebaseCredsNote = "FIREBASE_SERVICE_ACCOUNT_JSON is not valid JSON";
+  }
+} else if (fbClientEmail && fbPrivateKey && firebaseProjectId) {
+  firebaseCredsValid = true;
+  firebaseCredsNote =
+    "FIREBASE_CLIENT_EMAIL & FIREBASE_PRIVATE_KEY configured";
+}
+
+if (firebaseCredsValid) {
+  console.log(`[PASS] ${firebaseCredsNote}`);
+} else if (firebaseCredsNote || firebaseRequired) {
+  const prefix = strict ? "[FAIL]" : "[WARN]";
+  console.log(
+    `${prefix} ${
+      firebaseCredsNote ||
+      "Firebase Admin service account credentials missing while FIREBASE_STORAGE_REQUIRED/VERCEL is active"
+    }`,
+  );
+  if (strict) criticalFailures += 1;
+} else {
+  console.log(
+    "[INFO] Firebase Admin service account unset (using Application Default Credentials when available)",
+  );
 }
 
 const uploadsDir = path.join(root, "public", "images");

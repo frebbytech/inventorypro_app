@@ -12,17 +12,27 @@ import {
   Eye,
   EyeOff,
   Lock,
+  Mail,
   Moon,
   Shield,
   Sun,
   User,
 } from "lucide-react";
-import { loginSuperAdmin } from "@/actions/super-admin";
+import {
+  claimInitialSuperAdmin,
+  loginSuperAdmin,
+} from "@/actions/super-admin";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 
-export default function SuperAdminLoginForm() {
+interface SuperAdminLoginFormProps {
+  bootstrapRequired?: boolean;
+}
+
+export default function SuperAdminLoginForm({
+  bootstrapRequired = false,
+}: SuperAdminLoginFormProps) {
   const router = useRouter();
   const { resolvedTheme, setTheme } = useTheme();
   const [mounted, setMounted] = useState(false);
@@ -35,11 +45,15 @@ export default function SuperAdminLoginForm() {
 
   const [identifier, setIdentifier] = useState("");
   const [password, setPassword] = useState("");
+  const [confirmPassword, setConfirmPassword] = useState("");
+  const [claimUsername, setClaimUsername] = useState("superadmin");
+  const [claimEmail, setClaimEmail] = useState("superadmin@inventorypro.app");
+  const [claimFullname, setClaimFullname] = useState("Platform Super Admin");
   const [showPassword, setShowPassword] = useState(false);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
-  async function handleSubmit(e: React.FormEvent) {
+  async function handleSignInSubmit(e: React.FormEvent) {
     e.preventDefault();
     setError(null);
 
@@ -65,6 +79,50 @@ export default function SuperAdminLoginForm() {
     } catch (err: unknown) {
       setError(
         err instanceof Error ? err.message : "Unable to sign in right now.",
+      );
+    } finally {
+      setLoading(false);
+    }
+  }
+
+  async function handleClaimSubmit(e: React.FormEvent) {
+    e.preventDefault();
+    setError(null);
+
+    if (!claimUsername.trim() || !claimEmail.trim()) {
+      setError("Enter an operator username and email address.");
+      return;
+    }
+    if (password.length < 10) {
+      setError("Choose a password with at least 10 characters.");
+      return;
+    }
+    if (password !== confirmPassword) {
+      setError("Passwords do not match.");
+      return;
+    }
+
+    setLoading(true);
+    try {
+      const res = await claimInitialSuperAdmin({
+        username: claimUsername.trim(),
+        email: claimEmail.trim(),
+        fullname: claimFullname.trim() || undefined,
+        password,
+      });
+
+      if (!res.success) {
+        setError(res.message || "Unable to claim Super Admin account.");
+        return;
+      }
+
+      router.replace("/super-admin");
+      router.refresh();
+    } catch (err: unknown) {
+      setError(
+        err instanceof Error
+          ? err.message
+          : "Unable to complete initial setup right now.",
       );
     } finally {
       setLoading(false);
@@ -114,14 +172,19 @@ export default function SuperAdminLoginForm() {
           <div className="mb-6 space-y-2">
             <div className="inline-flex items-center gap-2 text-xs font-medium uppercase tracking-wider text-primary">
               <Shield className="h-4 w-4" />
-              <span>Platform Control</span>
+              <span>
+                {bootstrapRequired ? "First-Run Provisioning" : "Platform Control"}
+              </span>
             </div>
             <h1 className="text-2xl font-semibold tracking-tight text-foreground">
-              Super Admin Sign In
+              {bootstrapRequired
+                ? "Claim Super Admin Account"
+                : "Super Admin Sign In"}
             </h1>
             <p className="text-sm text-muted-foreground">
-              Manage business tenants, workspace status, and staff access across
-              InventoryPro.
+              {bootstrapRequired
+                ? "No default operator password is active in production. Set your permanent Super Admin credentials once to lock platform control."
+                : "Manage business tenants, workspace status, and staff access across InventoryPro."}
             </p>
           </div>
 
@@ -135,64 +198,178 @@ export default function SuperAdminLoginForm() {
             </div>
           )}
 
-          <form onSubmit={handleSubmit} className="space-y-4">
-            <div className="space-y-1.5">
-              <Label htmlFor="super-admin-id">Username or Email</Label>
-              <div className="relative">
-                <User className="pointer-events-none absolute left-3 top-2.5 h-4 w-4 text-muted-foreground" />
+          {bootstrapRequired ? (
+            <form onSubmit={handleClaimSubmit} className="space-y-4">
+              <div className="space-y-1.5">
+                <Label htmlFor="claim-fullname">Operator Name</Label>
                 <Input
-                  id="super-admin-id"
+                  id="claim-fullname"
                   type="text"
-                  autoComplete="username"
-                  placeholder="superadmin or superadmin@inventorypro.app"
-                  className="pl-9"
-                  value={identifier}
-                  onChange={(e) => setIdentifier(e.target.value)}
-                  disabled={loading}
-                  autoFocus
-                />
-              </div>
-            </div>
-
-            <div className="space-y-1.5">
-              <Label htmlFor="super-admin-password">Password</Label>
-              <div className="relative">
-                <Lock className="pointer-events-none absolute left-3 top-2.5 h-4 w-4 text-muted-foreground" />
-                <Input
-                  id="super-admin-password"
-                  type={showPassword ? "text" : "password"}
-                  autoComplete="current-password"
-                  placeholder="••••••••"
-                  className="pl-9 pr-10"
-                  value={password}
-                  onChange={(e) => setPassword(e.target.value)}
+                  autoComplete="name"
+                  placeholder="Platform Super Admin"
+                  value={claimFullname}
+                  onChange={(e) => setClaimFullname(e.target.value)}
                   disabled={loading}
                 />
-                <button
-                  type="button"
-                  onClick={() => setShowPassword((prev) => !prev)}
-                  className="absolute right-3 top-2.5 text-muted-foreground hover:text-foreground"
-                  aria-label={showPassword ? "Hide password" : "Show password"}
-                  tabIndex={-1}
-                >
-                  {showPassword ? (
-                    <EyeOff className="h-4 w-4" />
-                  ) : (
-                    <Eye className="h-4 w-4" />
-                  )}
-                </button>
               </div>
-            </div>
 
-            <Button
-              type="submit"
-              className="mt-2 w-full gap-2"
-              disabled={loading}
-            >
-              <span>{loading ? "Signing in..." : "Enter Super Admin Console"}</span>
-              <ArrowRight className="h-4 w-4" />
-            </Button>
-          </form>
+              <div className="space-y-1.5">
+                <Label htmlFor="claim-username">Operator Username</Label>
+                <div className="relative">
+                  <User className="pointer-events-none absolute left-3 top-2.5 h-4 w-4 text-muted-foreground" />
+                  <Input
+                    id="claim-username"
+                    type="text"
+                    autoComplete="username"
+                    className="pl-9"
+                    value={claimUsername}
+                    onChange={(e) => setClaimUsername(e.target.value)}
+                    disabled={loading}
+                    autoFocus
+                  />
+                </div>
+              </div>
+
+              <div className="space-y-1.5">
+                <Label htmlFor="claim-email">Operator Email</Label>
+                <div className="relative">
+                  <Mail className="pointer-events-none absolute left-3 top-2.5 h-4 w-4 text-muted-foreground" />
+                  <Input
+                    id="claim-email"
+                    type="email"
+                    autoComplete="email"
+                    className="pl-9"
+                    value={claimEmail}
+                    onChange={(e) => setClaimEmail(e.target.value)}
+                    disabled={loading}
+                  />
+                </div>
+              </div>
+
+              <div className="space-y-1.5">
+                <Label htmlFor="claim-password">
+                  Operator Password (min 10 chars)
+                </Label>
+                <div className="relative">
+                  <Lock className="pointer-events-none absolute left-3 top-2.5 h-4 w-4 text-muted-foreground" />
+                  <Input
+                    id="claim-password"
+                    type={showPassword ? "text" : "password"}
+                    autoComplete="new-password"
+                    placeholder="Choose a strong private password"
+                    className="pl-9 pr-10"
+                    value={password}
+                    onChange={(e) => setPassword(e.target.value)}
+                    disabled={loading}
+                  />
+                  <button
+                    type="button"
+                    onClick={() => setShowPassword((prev) => !prev)}
+                    className="absolute right-3 top-2.5 text-muted-foreground hover:text-foreground"
+                    aria-label={showPassword ? "Hide password" : "Show password"}
+                    tabIndex={-1}
+                  >
+                    {showPassword ? (
+                      <EyeOff className="h-4 w-4" />
+                    ) : (
+                      <Eye className="h-4 w-4" />
+                    )}
+                  </button>
+                </div>
+              </div>
+
+              <div className="space-y-1.5">
+                <Label htmlFor="claim-confirm-password">Confirm Password</Label>
+                <div className="relative">
+                  <Lock className="pointer-events-none absolute left-3 top-2.5 h-4 w-4 text-muted-foreground" />
+                  <Input
+                    id="claim-confirm-password"
+                    type={showPassword ? "text" : "password"}
+                    autoComplete="new-password"
+                    placeholder="Re-enter password"
+                    className="pl-9"
+                    value={confirmPassword}
+                    onChange={(e) => setConfirmPassword(e.target.value)}
+                    disabled={loading}
+                  />
+                </div>
+              </div>
+
+              <Button
+                type="submit"
+                className="mt-2 w-full gap-2"
+                disabled={loading}
+              >
+                <span>
+                  {loading
+                    ? "Provisioning..."
+                    : "Claim Super Admin & Enter Console"}
+                </span>
+                <ArrowRight className="h-4 w-4" />
+              </Button>
+            </form>
+          ) : (
+            <form onSubmit={handleSignInSubmit} className="space-y-4">
+              <div className="space-y-1.5">
+                <Label htmlFor="super-admin-id">Username or Email</Label>
+                <div className="relative">
+                  <User className="pointer-events-none absolute left-3 top-2.5 h-4 w-4 text-muted-foreground" />
+                  <Input
+                    id="super-admin-id"
+                    type="text"
+                    autoComplete="username"
+                    placeholder="superadmin or superadmin@inventorypro.app"
+                    className="pl-9"
+                    value={identifier}
+                    onChange={(e) => setIdentifier(e.target.value)}
+                    disabled={loading}
+                    autoFocus
+                  />
+                </div>
+              </div>
+
+              <div className="space-y-1.5">
+                <Label htmlFor="super-admin-password">Password</Label>
+                <div className="relative">
+                  <Lock className="pointer-events-none absolute left-3 top-2.5 h-4 w-4 text-muted-foreground" />
+                  <Input
+                    id="super-admin-password"
+                    type={showPassword ? "text" : "password"}
+                    autoComplete="current-password"
+                    placeholder="••••••••"
+                    className="pl-9 pr-10"
+                    value={password}
+                    onChange={(e) => setPassword(e.target.value)}
+                    disabled={loading}
+                  />
+                  <button
+                    type="button"
+                    onClick={() => setShowPassword((prev) => !prev)}
+                    className="absolute right-3 top-2.5 text-muted-foreground hover:text-foreground"
+                    aria-label={showPassword ? "Hide password" : "Show password"}
+                    tabIndex={-1}
+                  >
+                    {showPassword ? (
+                      <EyeOff className="h-4 w-4" />
+                    ) : (
+                      <Eye className="h-4 w-4" />
+                    )}
+                  </button>
+                </div>
+              </div>
+
+              <Button
+                type="submit"
+                className="mt-2 w-full gap-2"
+                disabled={loading}
+              >
+                <span>
+                  {loading ? "Signing in..." : "Enter Super Admin Console"}
+                </span>
+                <ArrowRight className="h-4 w-4" />
+              </Button>
+            </form>
+          )}
         </motion.div>
       </main>
 

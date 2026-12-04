@@ -243,11 +243,13 @@ export async function getProductionOpsSnapshot(): Promise<ProductionOpsSnapshot>
   await ensureSuperAdminSchema();
   await applyMultiTenantSchema(db);
 
-  const [database, storageDisk, platformConfig] = await Promise.all([
-    probeDatabaseHealth(),
-    probeUploadsWritability(),
-    getPlatformMobileConfig(),
-  ]);
+  const [database, storageDisk, platformConfig, claimedAdminRow] =
+    await Promise.all([
+      probeDatabaseHealth(),
+      probeUploadsWritability(),
+      getPlatformMobileConfig(),
+      db("super_admins").first("id").catch(() => null),
+    ]);
 
   const firebaseStorage = getFirebaseStorageConfig();
   const storage = {
@@ -261,8 +263,18 @@ export async function getProductionOpsSnapshot(): Promise<ProductionOpsSnapshot>
   const cronVal = process.env.CRON_SECRET?.trim() || "";
   const superPwdVal = process.env.SUPER_ADMIN_PASSWORD?.trim() || "";
   const initialAdminVal = process.env.INITIAL_ADMIN_PASSWORD?.trim() || "";
+  const dbAuthTokenConfigured = Boolean(
+    (
+      process.env.DATABASE_AUTH_TOKEN ||
+      process.env.TURSO_AUTH_TOKEN ||
+      ""
+    ).trim(),
+  );
   const expoTokenConfigured = Boolean(process.env.EXPO_ACCESS_TOKEN?.trim());
   const pushDisabled = process.env.DISABLE_EXPO_PUSH === "true";
+  const firebaseStrictRequired =
+    Boolean(process.env.VERCEL) ||
+    process.env.FIREBASE_STORAGE_REQUIRED === "true";
 
   const jwtPlaceholder = !jwtVal || isPlaceholderSecret(jwtVal);
   const encryptionValid = Boolean(
@@ -276,13 +288,45 @@ export async function getProductionOpsSnapshot(): Promise<ProductionOpsSnapshot>
   const superPwdValid = Boolean(
     superPwdVal && !isPlaceholderSecret(superPwdVal) && superPwdVal.length >= 8,
   );
+  const hasClaimedSuperAdmin = Boolean(claimedAdminRow?.id);
   const initialAdminValid = Boolean(
     initialAdminVal &&
       !isPlaceholderSecret(initialAdminVal) &&
       initialAdminVal.length >= 8,
   );
 
+  let mobileUrlConfigured = false;
+  let mobileUrlDetail =
+    "Unset — configure in Platform Mobile Server URL above or set MOBILE_API_BASE_URL.";
+  if (platformConfig.serverUrl) {
+    try {
+      const parsedMobileUrl = new URL(platformConfig.serverUrl);
+      const isHttps = parsedMobileUrl.protocol === "https:";
+      const isPrivate = isPrivateOrLoopbackHost(parsedMobileUrl.hostname);
+      mobileUrlConfigured = isHttps && !isPrivate;
+      mobileUrlDetail = mobileUrlConfigured
+        ? `Public HTTPS endpoint active (${parsedMobileUrl.origin}).`
+        : `Endpoint ${parsedMobileUrl.origin} is local or non-HTTPS; use a public https:// domain in production.`;
+    } catch {
+      mobileUrlDetail =
+        "Configured mobile server URL is invalid; update with an https:// origin.";
+    }
+  }
+
   const envAudit: OpsEnvAuditItem[] = [
+    {
+      key: "DATABASE_URL",
+      label: "Primary Database Target",
+      configured:
+        database.driver === "turso_remote" && dbAuthTokenConfigured,
+      severity: process.env.VERCEL ? "critical" : "recommended",
+      detail:
+        database.driver === "turso_remote"
+          ? dbAuthTokenConfigured
+            ? `Connected to remote Turso/libSQL (${database.targetLabel}).`
+            : `Remote URL (${database.targetLabel}) set without DATABASE_AUTH_TOKEN.`
+          : `Using local SQLite (${database.targetLabel}); configure Turso DATABASE_URL + DATABASE_AUTH_TOKEN for cloud hosting.`,
+    },
     {
       key: "JWT_SECRET",
       label: "Session & Token Signing Key",
@@ -323,15 +367,19 @@ export async function getProductionOpsSnapshot(): Promise<ProductionOpsSnapshot>
     {
       key: "SUPER_ADMIN_PASSWORD",
       label: "Super Admin Operator Credential",
-      configured: superPwdValid,
+      configured: superPwdValid || hasClaimedSuperAdmin,
       severity: "critical",
-      detail: !superPwdVal
-        ? "Using default seed password; configure a private operator password."
-        : isPlaceholderSecret(superPwdVal)
+      detail: superPwdValid
+        ? "Custom operator password configured via environment."
+        : superPwdVal && isPlaceholderSecret(superPwdVal)
           ? "Matches placeholder or default seed credential; change in production."
-          : superPwdVal.length < 8
+          : superPwdVal && superPwdVal.length < 8
             ? "Operator password must be at least 8 characters long."
-            : "Custom operator password configured via environment.",
+            : hasClaimedSuperAdmin
+              ? "Claimed Super Admin operator credential active in database."
+              : process.env.NODE_ENV === "production"
+                ? "Unset — claim first-run setup at /super-admin/login or set SUPER_ADMIN_PASSWORD."
+                : "Using default dev seed password; configure a private operator password before production.",
     },
     {
       key: "INITIAL_ADMIN_PASSWORD",
@@ -342,7 +390,16 @@ export async function getProductionOpsSnapshot(): Promise<ProductionOpsSnapshot>
         ? "Custom initial bootstrap admin password configured."
         : initialAdminVal
           ? "Configured value uses default/weak password; update before seeding new DB."
-          : "Default bootstrap password used only when provisioning brand-new database.",
+          : process.env.NODE_ENV === "production"
+            ? "Unset — production skips default Admin123! seed; use /auth/sign-up or configure INITIAL_ADMIN_PASSWORD."
+            : "Default bootstrap password used only when provisioning brand-new database.",
+    },
+    {
+      key: "MOBILE_API_BASE_URL",
+      label: "Public Mobile Sync HTTPS Origin",
+      configured: mobileUrlConfigured,
+      severity: process.env.NODE_ENV === "production" ? "critical" : "recommended",
+      detail: mobileUrlDetail,
     },
     {
       key: "EXPO_PUBLIC_EAS_PROJECT_ID",
@@ -366,7 +423,7 @@ export async function getProductionOpsSnapshot(): Promise<ProductionOpsSnapshot>
       key: "FIREBASE_STORAGE_BUCKET",
       label: "Firebase Storage Media Bucket",
       configured: firebaseStorage.configured,
-      severity: "recommended",
+      severity: firebaseStrictRequired ? "critical" : "recommended",
       detail: firebaseStorage.configured
         ? `Bound to ${firebaseStorage.storageBucket} (${firebaseStorage.credentialMode.replace(/_/g, " ")}).`
         : "Unset — /api/upload falls back to local disk.",
@@ -377,7 +434,7 @@ export async function getProductionOpsSnapshot(): Promise<ProductionOpsSnapshot>
       configured:
         firebaseStorage.credentialMode === "service_account_json" ||
         firebaseStorage.credentialMode === "service_account_fields",
-      severity: process.env.VERCEL ? "critical" : "info",
+      severity: firebaseStrictRequired ? "critical" : "info",
       detail:
         firebaseStorage.credentialMode === "service_account_json" ||
         firebaseStorage.credentialMode === "service_account_fields"

@@ -18,14 +18,17 @@ import {
 import {
   createSuperAdminJWT,
   ensureSuperAdminSchema,
+  getConfiguredSuperAdminSeedPassword,
   getPlatformMobileConfig,
   getSuperAdminSession,
   normalizePlatformServerUrl,
   removeSuperAdminCookie,
+  ROOT_SUPER_ADMIN_ID,
   setPlatformMobileServerUrl,
   setSuperAdminCookie,
   type SuperAdminSession,
 } from "@/lib/super-admin";
+import { isPlaceholderSecret } from "@/lib/env-secrets";
 import {
   getProductionOpsSnapshot,
   isPrivateOrLoopbackHost,
@@ -50,6 +53,95 @@ async function requireSuperAdmin(): Promise<SuperAdminSession> {
     throw new Error("Super Admin authentication required.");
   }
   return session;
+}
+
+export async function claimInitialSuperAdmin(input: {
+  username: string;
+  email: string;
+  fullname?: string;
+  password: string;
+}): Promise<
+  Result<{
+    id: string;
+    username: string;
+    email: string;
+    fullname: string;
+  }>
+> {
+  try {
+    await ensureSuperAdminSchema();
+
+    const { hasExplicitEnv } = getConfiguredSuperAdminSeedPassword();
+    if (hasExplicitEnv) {
+      return Result.fail(
+        "Super Admin credentials are already managed by server environment secrets.",
+      );
+    }
+
+    const username = input.username.trim().toLowerCase();
+    const email = input.email.trim().toLowerCase();
+    const fullname = (input.fullname || "").trim() || "Platform Super Admin";
+    const password = input.password;
+
+    if (!username || username.length < 3 || !/^[a-z0-9._-]+$/.test(username)) {
+      return Result.fail(
+        "Username must be at least 3 characters (letters, numbers, dot, dash, or underscore).",
+      );
+    }
+    if (!email || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
+      return Result.fail("Enter a valid operator email address.");
+    }
+    if (!password || password.length < 10 || isPlaceholderSecret(password)) {
+      return Result.fail(
+        "Choose a strong non-default password with at least 10 characters.",
+      );
+    }
+
+    const passwordHash = await hashPassword(password);
+    const nowIso = new Date().toISOString();
+
+    const claimed = await db.transaction(async (trx) => {
+      const existingAny = await trx("super_admins").first("id");
+      if (existingAny) {
+        return null;
+      }
+      await trx("super_admins").insert({
+        id: ROOT_SUPER_ADMIN_ID,
+        username,
+        email,
+        password_hash: passwordHash,
+        fullname,
+        created_at: nowIso,
+        updated_at: nowIso,
+      });
+      return {
+        id: ROOT_SUPER_ADMIN_ID,
+        username,
+        email,
+        fullname,
+      };
+    });
+
+    if (!claimed) {
+      return Result.fail(
+        "Super Admin account has already been claimed. Sign in with your configured credentials.",
+      );
+    }
+
+    const token = await createSuperAdminJWT({
+      superAdminId: claimed.id,
+      username: claimed.username,
+      email: claimed.email,
+    });
+    await setSuperAdminCookie(token);
+
+    return Result.ok(claimed);
+  } catch (error: any) {
+    console.error("Failed to claim initial Super Admin account:", error);
+    return Result.fail(
+      error?.message || "Unable to complete initial Super Admin setup.",
+    );
+  }
 }
 
 export async function loginSuperAdmin(input: {

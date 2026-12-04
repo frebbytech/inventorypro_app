@@ -143,14 +143,19 @@ export default function ProductionOpsConsole({
 
   const cliSteps = [
     {
-      id: "eas-bind",
-      label: "Bind Expo EAS Cloud Project",
-      command: "cd mobile && npx eas login && npm run eas:init",
+      id: "setup-env",
+      label: "Generate Production Server Secrets",
+      command: "npm run ops:setup-env -- --print",
     },
     {
       id: "ops-preflight",
       label: "Run Strict Production Ops Gate",
       command: "npm run ops:check:strict",
+    },
+    {
+      id: "eas-bind",
+      label: "Bind Expo EAS Cloud Project",
+      command: "cd mobile && npx eas login && npm run eas:init",
     },
     {
       id: "eas-build",
@@ -447,7 +452,7 @@ export default function ProductionOpsConsole({
           </h2>
         </div>
 
-        <div className="grid grid-cols-1 gap-3 md:grid-cols-3">
+        <div className="grid grid-cols-1 gap-3 md:grid-cols-2 lg:grid-cols-4">
           {cliSteps.map((step) => (
             <div
               key={step.id}

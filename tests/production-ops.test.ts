@@ -16,6 +16,12 @@ import { ensureAuthSchema } from "@/lib/auth";
 import { getJwtSigningSecretBytes } from "@/lib/env-secrets";
 import { decrypt, encrypt } from "@/lib/encryption";
 import { registerMobilePushToken } from "@/lib/pushNotifications";
+import {
+  getConfiguredSuperAdminSeedPassword,
+  getSuperAdminBootstrapState,
+  ROOT_SUPER_ADMIN_ID,
+} from "@/lib/super-admin";
+import { claimInitialSuperAdmin } from "@/actions/super-admin";
 import { DEFAULT_TENANT_ID, ensureMultiTenantSchema } from "@/lib/tenant";
 
 describe("Production Ops & Cloud Account Binding", () => {
@@ -59,6 +65,10 @@ describe("Production Ops & Cloud Account Binding", () => {
     expect(snapshot.mobileCloud.androidPackage).toBe("com.frebbytech.inventorypro");
     expect(snapshot.envAudit.some((e) => e.key === "JWT_SECRET")).toBe(true);
     expect(snapshot.envAudit.some((e) => e.key === "CRON_SECRET")).toBe(true);
+    expect(snapshot.envAudit.some((e) => e.key === "DATABASE_URL")).toBe(true);
+    expect(snapshot.envAudit.some((e) => e.key === "MOBILE_API_BASE_URL")).toBe(
+      true,
+    );
 
     // Ensure sensitive tokens are masked in snapshot output
     const found = snapshot.deviceStats.devices.find(
@@ -155,6 +165,27 @@ describe("Production Ops & Cloud Account Binding", () => {
     expect(failRun.stdout).toContain("DEFAULT: JWT_SECRET");
     expect(failRun.stdout).toContain("Action required:");
 
+    // Vercel / strict Firebase storage requires service account credentials
+    const firebaseFailRun = spawnSync("node", [scriptPath, "--strict"], {
+      cwd: root,
+      encoding: "utf8",
+      env: {
+        PATH: process.env.PATH || "",
+        HOME: process.env.HOME || "",
+        NODE_ENV: "production",
+        VERCEL: "1",
+        JWT_SECRET: "prod_jwt_super_strong_random_key_9f8e7d6c5b4a",
+        CRON_SECRET: "prod_cron_bearer_secret_4455667788",
+        SUPER_ADMIN_PASSWORD: "StrongProdOperator#2026!",
+        ENCRYPTION_KEY: "a".repeat(64),
+        EXPO_ACCESS_TOKEN: "expo_token_prod_value_1234567890",
+      },
+    });
+    expect(firebaseFailRun.status).toBe(1);
+    expect(firebaseFailRun.stdout).toContain(
+      "Firebase Admin service account credentials missing",
+    );
+
     // Valid secrets passed via temporary --env-file should pass cleanly without printing values
     const tmpEnvFile = path.join(
       os.tmpdir(),
@@ -213,12 +244,18 @@ describe("Production Ops & Cloud Account Binding", () => {
     const prevNodeEnv = process.env.NODE_ENV;
     const prevJwt = process.env.JWT_SECRET;
     const prevEnc = process.env.ENCRYPTION_KEY;
+    const prevSuperPwd = process.env.SUPER_ADMIN_PASSWORD;
     const env = process.env as Record<string, string | undefined>;
 
     try {
       env.NODE_ENV = "production";
       env.JWT_SECRET = "inventorypro_default_jwt_secret_key_2026_change_in_prod";
       env.ENCRYPTION_KEY = "replace-with-a-strong-random-secret";
+      env.SUPER_ADMIN_PASSWORD = "SuperAdmin123!";
+
+      const seedStatus = getConfiguredSuperAdminSeedPassword();
+      expect(seedStatus.password).toBeNull();
+      expect(seedStatus.hasExplicitEnv).toBe(false);
 
       const keyBytes1 = getJwtSigningSecretBytes();
       const keyBytes2 = getJwtSigningSecretBytes();
@@ -240,6 +277,144 @@ describe("Production Ops & Cloud Account Binding", () => {
       else env.JWT_SECRET = prevJwt;
       if (prevEnc === undefined) delete env.ENCRYPTION_KEY;
       else env.ENCRYPTION_KEY = prevEnc;
+      if (prevSuperPwd === undefined) delete env.SUPER_ADMIN_PASSWORD;
+      else env.SUPER_ADMIN_PASSWORD = prevSuperPwd;
+    }
+  });
+
+  it("locks first-run Super Admin claim after initial account creation and enforces strong passwords", async () => {
+    const existingRows = await db("super_admins").select("*");
+    const prevNodeEnv = process.env.NODE_ENV;
+    const prevSuperPwd = process.env.SUPER_ADMIN_PASSWORD;
+    const env = process.env as Record<string, string | undefined>;
+
+    try {
+      env.NODE_ENV = "production";
+      delete env.SUPER_ADMIN_PASSWORD;
+      await db("super_admins").del();
+
+      const beforeState = await getSuperAdminBootstrapState();
+      expect(beforeState.bootstrapRequired).toBe(true);
+
+      const weakClaim = await claimInitialSuperAdmin({
+        username: "rootop",
+        email: "rootop@inventorypro.app",
+        password: "SuperAdmin123!",
+      });
+      expect(weakClaim.success).toBe(false);
+
+      const validClaim = await claimInitialSuperAdmin({
+        username: "rootop",
+        email: "rootop@inventorypro.app",
+        fullname: "Root Operator",
+        password: "StrongOperatorPass#2026!",
+      });
+      expect(validClaim.success).toBe(true);
+      expect(validClaim.data?.id).toBe(ROOT_SUPER_ADMIN_ID);
+
+      const secondClaim = await claimInitialSuperAdmin({
+        username: "hijack",
+        email: "hijack@inventorypro.app",
+        password: "AnotherStrongPassword#99!",
+      });
+      expect(secondClaim.success).toBe(false);
+    } finally {
+      await db("super_admins").del();
+      if (existingRows.length > 0) {
+        await db("super_admins").insert(existingRows);
+      }
+      if (prevNodeEnv === undefined) delete env.NODE_ENV;
+      else env.NODE_ENV = prevNodeEnv;
+      if (prevSuperPwd === undefined) delete env.SUPER_ADMIN_PASSWORD;
+      else env.SUPER_ADMIN_PASSWORD = prevSuperPwd;
+    }
+  });
+
+  it("generates production secrets safely via ops:setup-env without leaking them or writing tracked files", () => {
+    const root = process.cwd();
+    const setupScript = path.join(root, "scripts/setup-prod-env.mjs");
+    const preflightScript = path.join(root, "scripts/ops-preflight.mjs");
+
+    // Default safe status mode prints state without generating/printing secrets
+    const statusRun = spawnSync("node", [setupScript], {
+      cwd: root,
+      encoding: "utf8",
+      env: {
+        PATH: process.env.PATH || "",
+        HOME: process.env.HOME || "",
+        NODE_ENV: "production",
+      },
+    });
+    expect(statusRun.status).toBe(0);
+    expect(statusRun.stdout).toContain("Safe status check (secret values hidden)");
+    expect(statusRun.stdout).not.toContain("InvPro!");
+
+    // Refuses writing tracked templates
+    const refuseTracked = spawnSync("node", [setupScript, "--write=.env.example"], {
+      cwd: root,
+      encoding: "utf8",
+    });
+    expect(refuseTracked.status).toBe(1);
+    expect(refuseTracked.stderr).toContain("Refusing to write");
+
+    // --print outputs CSPRNG secrets for cloud dashboards
+    const printRun = spawnSync("node", [setupScript, "--print"], {
+      cwd: root,
+      encoding: "utf8",
+    });
+    expect(printRun.status).toBe(0);
+    expect(printRun.stdout).toMatch(/^JWT_SECRET=.{32,}$/m);
+    expect(printRun.stdout).toMatch(/^ENCRYPTION_KEY=[0-9a-f]{64}$/m);
+    expect(printRun.stdout).toMatch(/^CRON_SECRET=.{32,}$/m);
+    expect(printRun.stdout).toMatch(/^SUPER_ADMIN_PASSWORD=InvPro!.+/m);
+
+    // --write to private path passes ops-preflight --strict once EXPO_ACCESS_TOKEN & MOBILE_API_BASE_URL are set
+    const tmpOut = path.join(
+      os.tmpdir(),
+      `invpro-setup-env-${process.pid}-${Date.now()}.env.production.local`,
+    );
+    try {
+      const writeRun = spawnSync(
+        "node",
+        [
+          setupScript,
+          `--write=${tmpOut}`,
+          "--url=https://pos.inventorypro.example.com",
+        ],
+        {
+          cwd: root,
+          encoding: "utf8",
+          env: {
+            PATH: process.env.PATH || "",
+            HOME: process.env.HOME || "",
+            NODE_ENV: "production",
+            EXPO_ACCESS_TOKEN: "expo_token_prod_value_1234567890",
+          },
+        },
+      );
+      expect(writeRun.status).toBe(0);
+      expect(writeRun.stdout).toContain("(mode 0600; values hidden)");
+      const writtenContent = fs.readFileSync(tmpOut, "utf8");
+      expect(writtenContent).toContain("MOBILE_API_BASE_URL=https://pos.inventorypro.example.com");
+
+      const verifyRun = spawnSync(
+        "node",
+        [preflightScript, "--strict", `--env-file=${tmpOut}`],
+        {
+          cwd: root,
+          encoding: "utf8",
+          env: {
+            PATH: process.env.PATH || "",
+            HOME: process.env.HOME || "",
+            NODE_ENV: "production",
+          },
+        },
+      );
+      expect(verifyRun.status).toBe(0);
+    } finally {
+      if (fs.existsSync(tmpOut)) {
+        fs.unlinkSync(tmpOut);
+      }
     }
   });
 });
