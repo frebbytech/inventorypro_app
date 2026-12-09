@@ -42,6 +42,7 @@ import type {
   ProductItem,
   ProductQueryParams,
   RefundSaleInput,
+  ReportSyncConflictItemInput,
   RestockLogItem,
   RestockQueryParams,
   SaleReceiptDetail,
@@ -58,6 +59,7 @@ import type {
   SupplierItem,
   SupplierTransactionSummary,
   SyncBootstrapResponse,
+  SyncConflictsReportResponse,
   SyncDeltaResponse,
   SyncMergePayload,
   SyncMergeResponse,
@@ -697,6 +699,28 @@ export class HttpApiClient implements AuthenticatedApiClient {
       tokenOverride,
       timeoutMs: 45000,
     });
+  }
+
+  syncReportAndReconcileConflicts(
+    payload: {
+      items?: ReportSyncConflictItemInput[];
+      reconcileMutationIds?: string[];
+      resolvedFromMobile?: Array<{
+        clientMutationId: string;
+        resolution: "applied" | "discarded";
+      }>;
+    },
+    tokenOverride?: string,
+  ): Promise<SyncConflictsReportResponse> {
+    return this.request<SyncConflictsReportResponse>(
+      "/api/mobile/v1/sync/conflicts/report",
+      {
+        method: "POST",
+        body: JSON.stringify(payload),
+        tokenOverride,
+        timeoutMs: 15000,
+      },
+    );
   }
 
   getTodayDashboard(): Promise<TodayDashboardData> {

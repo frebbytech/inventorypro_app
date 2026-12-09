@@ -780,7 +780,8 @@ export type SyncEntityType =
   | "employee"
   | "settings"
   | "notification"
-  | "message";
+  | "message"
+  | "sync_conflict";
 
 export type SyncActionType = "upsert" | "delete" | "stock_delta" | "refresh";
 
@@ -793,6 +794,36 @@ export interface SyncEventDto {
   payload: Record<string, unknown> | null;
   actorUserId?: string | null;
   createdAt: string;
+}
+
+export interface ReportSyncConflictItemInput {
+  clientMutationId: string;
+  entityType: string;
+  operation: string;
+  endpoint: string;
+  method?: string;
+  payloadJson?: string;
+  conflictReason: string;
+  httpStatus?: number;
+}
+
+export interface ResolvedConflictMutationDto {
+  clientMutationId: string;
+  status: "open" | "applied" | "discarded";
+  resolvedSaleId: string | null;
+  resolvedAt: string | null;
+}
+
+export interface SyncConflictsReportResponse {
+  ok: boolean;
+  reported: Array<{
+    id: string;
+    clientMutationId: string;
+    status: string;
+    alreadyResolved: boolean;
+  }>;
+  resolvedMutations: ResolvedConflictMutationDto[];
+  updatedFromMobile: number;
 }
 
 export interface SyncBootstrapCategory {

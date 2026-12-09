@@ -27,6 +27,8 @@ import { getApiSettings } from "@/actions/api-settings";
 import ApiSettings from "@/components/settings/ApiSettings";
 import { getStaffTwoFactorAccounts } from "@/actions/security";
 import SecuritySettings from "@/components/settings/SecuritySettings";
+import { getSyncConflictsAction } from "@/actions/sync-conflicts";
+import SyncConflictsSettings from "@/components/settings/SyncConflictsSettings";
 
 export const metadata: Metadata = getPageMetadata("/admin/settings");
 
@@ -38,14 +40,23 @@ export default async function SettingsPage() {
 
   const isAdmin = user.role === "admin";
 
-  const [settingsResult, apiSettingsResult, staffSecurityResult] =
-    await Promise.all([
-      getSettings(),
-      getApiSettings(),
-      isAdmin ? getStaffTwoFactorAccounts() : Promise.resolve(null),
-    ]);
+  const [
+    settingsResult,
+    apiSettingsResult,
+    staffSecurityResult,
+    syncConflictsResult,
+  ] = await Promise.all([
+    getSettings(),
+    getApiSettings(),
+    isAdmin ? getStaffTwoFactorAccounts() : Promise.resolve(null),
+    isAdmin ? getSyncConflictsAction("all") : Promise.resolve(null),
+  ]);
   const settings = settingsResult.success ? settingsResult.data : null;
   const apiSettings = apiSettingsResult.success ? apiSettingsResult.data : null;
+  const syncConflictsData =
+    syncConflictsResult?.success && syncConflictsResult.data
+      ? syncConflictsResult.data
+      : { conflicts: [], openCount: 0, appliedCount: 0, discardedCount: 0 };
 
   return (
     <PageContainer>
@@ -83,6 +94,16 @@ export default async function SettingsPage() {
             </TabsTrigger>
             <TabsTrigger value="api">API Integration</TabsTrigger>
             {isAdmin && <TabsTrigger value="security">Security</TabsTrigger>}
+            {isAdmin && (
+              <TabsTrigger value="sync-conflicts" className="gap-1.5">
+                <span>Sync Conflicts</span>
+                {syncConflictsData.openCount > 0 && (
+                  <span className="rounded bg-amber-500/15 px-1.5 py-0.5 text-[11px] font-semibold tabular-nums text-amber-700 dark:text-amber-400">
+                    {syncConflictsData.openCount}
+                  </span>
+                )}
+              </TabsTrigger>
+            )}
           </TabsList>
 
           <TabsContent value="business">
@@ -122,6 +143,18 @@ export default async function SettingsPage() {
                 loadError={
                   staffSecurityResult && !staffSecurityResult.success
                     ? staffSecurityResult.message
+                    : null
+                }
+              />
+            </TabsContent>
+          )}
+          {isAdmin && (
+            <TabsContent value="sync-conflicts">
+              <SyncConflictsSettings
+                initialData={syncConflictsData}
+                loadError={
+                  syncConflictsResult && !syncConflictsResult.success
+                    ? syncConflictsResult.message
                     : null
                 }
               />

@@ -915,6 +915,7 @@ export async function applyMultiTenantSchema(knexOrDb: Knex): Promise<void> {
       hasTenants,
       hasTenantsAccessMode,
       hasSyncEvents,
+      hasSyncConflicts,
       hasIdempotencyKeys,
       hasMobilePushTokens,
       hasProductsVersion,
@@ -929,6 +930,7 @@ export async function applyMultiTenantSchema(knexOrDb: Knex): Promise<void> {
       knexOrDb.schema.hasTable("tenants"),
       knexOrDb.schema.hasColumn("tenants", "access_mode"),
       knexOrDb.schema.hasTable("sync_events"),
+      knexOrDb.schema.hasTable("sync_conflicts"),
       knexOrDb.schema.hasTable("idempotency_keys"),
       knexOrDb.schema.hasTable("mobile_push_tokens"),
       knexOrDb.schema.hasColumn("products", "version"),
@@ -951,6 +953,7 @@ export async function applyMultiTenantSchema(knexOrDb: Knex): Promise<void> {
       hasTenants &&
       hasTenantsAccessMode &&
       hasSyncEvents &&
+      hasSyncConflicts &&
       hasIdempotencyKeys &&
       hasMobilePushTokens &&
       hasProductsVersion &&
@@ -1000,6 +1003,37 @@ export async function applyMultiTenantSchema(knexOrDb: Knex): Promise<void> {
       table.string("actor_user_id", 64).nullable();
       table.timestamp("created_at").notNullable().defaultTo(knexOrDb.fn.now());
       table.index(["tenant_id", "cursor"], "sync_events_idx_tenant_cursor");
+    });
+  }
+
+  const hasSyncConflicts = await knexOrDb.schema.hasTable("sync_conflicts");
+  if (!hasSyncConflicts) {
+    await knexOrDb.schema.createTable("sync_conflicts", (table) => {
+      table.string("id", 64).primary();
+      table.string("tenant_id", 64).notNullable();
+      table.string("client_mutation_id", 128).notNullable();
+      table.string("reported_by_user_id", 64).nullable();
+      table.string("entity_type", 64).notNullable();
+      table.string("operation", 64).notNullable();
+      table.string("endpoint", 255).notNullable();
+      table.string("method", 16).notNullable().defaultTo("POST");
+      table.text("payload_json").notNullable().defaultTo("{}");
+      table.text("conflict_reason").notNullable();
+      table.integer("http_status").notNullable().defaultTo(409);
+      table.string("status", 24).notNullable().defaultTo("open");
+      table.string("resolved_by_user_id", 64).nullable();
+      table.text("resolution_note").nullable();
+      table.string("resolved_sale_id", 64).nullable();
+      table.timestamp("resolved_at").nullable();
+      table.timestamp("created_at").notNullable().defaultTo(knexOrDb.fn.now());
+      table.timestamp("updated_at").notNullable().defaultTo(knexOrDb.fn.now());
+      table.unique(["tenant_id", "client_mutation_id"], {
+        indexName: "sync_conflicts_uq_tenant_mutation",
+      });
+      table.index(
+        ["tenant_id", "status", "created_at"],
+        "sync_conflicts_idx_tenant_status",
+      );
     });
   }
 

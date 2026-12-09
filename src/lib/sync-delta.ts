@@ -607,6 +607,13 @@ export async function enrichSyncEventsBatch(
       };
     }
 
+    if (evt.entityType === "sync_conflict") {
+      return {
+        ...evt,
+        payload: Object.keys(basePayload).length > 0 ? basePayload : null,
+      };
+    }
+
     if (evt.entityType === "settings") {
       if (storeProfile) {
         return {

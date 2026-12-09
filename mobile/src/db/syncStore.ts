@@ -786,6 +786,8 @@ export interface ApplySyncEventResult {
   storeUpdated: boolean;
   currentUserUpdated: boolean;
   notificationsChanged: boolean;
+  outboxChanged: boolean;
+  removedOutboxPayloads: string[];
 }
 
 type SyncTx = Parameters<Parameters<ExpoSqliteDrizzleDb["transaction"]>[0]>[0];
@@ -1897,6 +1899,8 @@ export function applyRemoteSyncEvent(
   let storeUpdated = false;
   let currentUserUpdated = false;
   let notificationsChanged = false;
+  let outboxChanged = false;
+  const removedOutboxPayloads: string[] = [];
 
   db.transaction((tx) => {
     const ownerId = resolveOwnerUserIdTx(tx, currentUserId);
@@ -2395,6 +2399,28 @@ export function applyRemoteSyncEvent(
           requiresRefresh = true;
         }
       }
+    } else if (event.entityType === "sync_conflict") {
+      const mutationId =
+        typeof payload.clientMutationId === "string"
+          ? payload.clientMutationId.trim()
+          : "";
+      if (mutationId) {
+        const matched = tx
+          .select({ id: syncOutbox.id, payloadJson: syncOutbox.payloadJson })
+          .from(syncOutbox)
+          .where(eq(syncOutbox.clientMutationId, mutationId))
+          .all();
+        if (matched.length > 0) {
+          for (const row of matched) {
+            if (row.payloadJson) removedOutboxPayloads.push(row.payloadJson);
+          }
+          tx.delete(syncOutbox)
+            .where(eq(syncOutbox.clientMutationId, mutationId))
+            .run();
+          applied = true;
+          outboxChanged = true;
+        }
+      }
     } else if (event.action === "refresh") {
       requiresRefresh = true;
     }
@@ -2412,6 +2438,8 @@ export function applyRemoteSyncEvent(
     storeUpdated,
     currentUserUpdated,
     notificationsChanged,
+    outboxChanged,
+    removedOutboxPayloads,
   };
 }
 
@@ -2615,4 +2643,42 @@ export function clearFailedOutboxItems(db: ExpoSqliteDrizzleDb): void {
   db.delete(syncOutbox)
     .where(inArray(syncOutbox.status, ["conflict", "failed"]))
     .run();
+}
+
+export function listConflictOutboxMutationIds(
+  db: ExpoSqliteDrizzleDb,
+): string[] {
+  const rows = db
+    .select({ clientMutationId: syncOutbox.clientMutationId })
+    .from(syncOutbox)
+    .where(inArray(syncOutbox.status, ["conflict", "failed"]))
+    .all();
+  return Array.from(
+    new Set(rows.map((r) => String(r.clientMutationId || "").trim()).filter(Boolean)),
+  );
+}
+
+export function removeOutboxItemsByClientMutationIds(
+  db: ExpoSqliteDrizzleDb,
+  mutationIds: string[],
+): SyncOutboxItem[] {
+  const cleanIds = Array.from(
+    new Set(mutationIds.map((m) => String(m || "").trim()).filter(Boolean)),
+  );
+  if (cleanIds.length === 0) return [];
+
+  const matched = db
+    .select()
+    .from(syncOutbox)
+    .where(inArray(syncOutbox.clientMutationId, cleanIds))
+    .all()
+    .map(mapOutboxRow);
+
+  if (matched.length > 0) {
+    db.delete(syncOutbox)
+      .where(inArray(syncOutbox.clientMutationId, cleanIds))
+      .run();
+  }
+
+  return matched;
 }

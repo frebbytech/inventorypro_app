@@ -16,7 +16,8 @@ export type SyncEntityType =
   | "notification"
   | "message"
   | "settings"
-  | "employee";
+  | "employee"
+  | "sync_conflict";
 
 export type SyncActionType = "upsert" | "delete" | "stock_delta" | "refresh";
 

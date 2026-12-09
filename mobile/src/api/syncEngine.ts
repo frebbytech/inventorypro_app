@@ -14,9 +14,11 @@ import {
   getOutboxItemById,
   getSyncMetaValue,
   listAllOutboxItems,
+  listConflictOutboxMutationIds,
   listPendingOutboxItems,
   markOutboxItemState,
   removeOutboxItem,
+  removeOutboxItemsByClientMutationIds,
   replaceLocalSnapshotWithCloud,
   resetAllFailedOutboxItemsForRetry,
   resetOutboxItemForRetry,
@@ -327,6 +329,89 @@ export class SyncEngine {
     }
   }
 
+  private applyOutboxConflictCleanup(
+    db: Awaited<ReturnType<typeof ensureDbReady>>,
+    mutationIds: string[],
+  ): boolean {
+    if (mutationIds.length === 0) return false;
+    const removed = removeOutboxItemsByClientMutationIds(db, mutationIds);
+    if (removed.length === 0) return false;
+    const candidateUris = removed.flatMap((r) =>
+      extractLocalPhotoUrisFromOutboxPayload(r.payloadJson),
+    );
+    this.cleanupUnreferencedLocalPhotos(db, candidateUris);
+    return true;
+  }
+
+  private async reportConflictBestEffort(
+    db: Awaited<ReturnType<typeof ensureDbReady>>,
+    item: SyncOutboxItem,
+    conflictReason: string,
+    httpStatus: number,
+  ): Promise<boolean> {
+    const token = this.getAccessToken();
+    if (!token) return false;
+    try {
+      const res = await this.httpClient.syncReportAndReconcileConflicts(
+        {
+          items: [
+            {
+              clientMutationId: item.clientMutationId,
+              entityType: item.entityType,
+              operation: item.operation,
+              endpoint: item.endpoint,
+              method: item.method,
+              payloadJson: item.payloadJson,
+              conflictReason,
+              httpStatus,
+            },
+          ],
+        },
+        token,
+      );
+      const resolvedIds = res.resolvedMutations
+        .filter((m) => m.status === "applied" || m.status === "discarded")
+        .map((m) => m.clientMutationId);
+      if (resolvedIds.includes(item.clientMutationId)) {
+        this.applyOutboxConflictCleanup(db, resolvedIds);
+        return true;
+      }
+      return false;
+    } catch {
+      return false;
+    }
+  }
+
+  private async reconcileLocalConflictsWithServer(
+    existingDb?: Awaited<ReturnType<typeof ensureDbReady>>,
+  ): Promise<void> {
+    const token = this.getAccessToken();
+    if (!token) return;
+    try {
+      const db = existingDb ?? (await ensureDbReady());
+      const conflictIds = listConflictOutboxMutationIds(db);
+      if (conflictIds.length === 0) return;
+
+      const res = await this.httpClient.syncReportAndReconcileConflicts(
+        { reconcileMutationIds: conflictIds.slice(0, 100) },
+        token,
+      );
+      const resolvedIds = res.resolvedMutations
+        .filter((m) => m.status === "applied" || m.status === "discarded")
+        .map((m) => m.clientMutationId);
+      if (resolvedIds.length > 0 && this.applyOutboxConflictCleanup(db, resolvedIds)) {
+        await this.refreshOutboxCounts();
+        const counts = getOutboxCounts(db);
+        this.setState({
+          status: counts.conflict > 0 ? "conflict" : "live",
+          lastError: counts.conflict > 0 ? this.state.lastError : null,
+        });
+      }
+    } catch {
+      // Best-effort reconciliation
+    }
+  }
+
   private async resolveDeferredProductMedia(
     db: Awaited<ReturnType<typeof ensureDbReady>>,
     item: SyncOutboxItem,
@@ -421,9 +506,32 @@ export class SyncEngine {
       : [];
     removeOutboxItem(db, id);
     await this.refreshOutboxCounts();
-    if (this.getAccessToken()) {
+
+    const token = this.getAccessToken();
+    if (token && target?.clientMutationId) {
+      await this.httpClient
+        .syncReportAndReconcileConflicts(
+          {
+            resolvedFromMobile: [
+              {
+                clientMutationId: target.clientMutationId,
+                resolution: "discarded",
+              },
+            ],
+          },
+          token,
+        )
+        .catch(() => {});
+    }
+
+    const remainingCounts = getOutboxCounts(db);
+    if (token) {
       try {
-        await this.bootstrapAndHydrate();
+        if (remainingCounts.pending === 0 && remainingCounts.conflict === 0) {
+          await this.bootstrapAndHydrate();
+        } else {
+          await this.catchUpDelta();
+        }
         this.cleanupUnreferencedLocalPhotos(db, candidateUris);
         return { refreshedFromCloud: true };
       } catch {
@@ -445,11 +553,35 @@ export class SyncEngine {
     const candidateUris = failedItems.flatMap((r) =>
       extractLocalPhotoUrisFromOutboxPayload(r.payloadJson),
     );
+    const discardedMutationIds = failedItems
+      .map((r) => r.clientMutationId)
+      .filter(Boolean);
     clearFailedOutboxItems(db);
     await this.refreshOutboxCounts();
-    if (this.getAccessToken()) {
+
+    const token = this.getAccessToken();
+    if (token && discardedMutationIds.length > 0) {
+      await this.httpClient
+        .syncReportAndReconcileConflicts(
+          {
+            resolvedFromMobile: discardedMutationIds.slice(0, 100).map((cid) => ({
+              clientMutationId: cid,
+              resolution: "discarded" as const,
+            })),
+          },
+          token,
+        )
+        .catch(() => {});
+    }
+
+    const remainingCounts = getOutboxCounts(db);
+    if (token) {
       try {
-        await this.bootstrapAndHydrate();
+        if (remainingCounts.pending === 0 && remainingCounts.conflict === 0) {
+          await this.bootstrapAndHydrate();
+        } else {
+          await this.catchUpDelta();
+        }
       } catch {
         const counts = getOutboxCounts(db);
         this.setState({
@@ -495,6 +627,22 @@ export class SyncEngine {
           });
 
           removeOutboxItem(db, item.id);
+
+          if (item.retryCount > 0 && item.clientMutationId) {
+            void this.httpClient
+              .syncReportAndReconcileConflicts(
+                {
+                  resolvedFromMobile: [
+                    {
+                      clientMutationId: item.clientMutationId,
+                      resolution: "applied",
+                    },
+                  ],
+                },
+                this.getAccessToken() ?? undefined,
+              )
+              .catch(() => {});
+          }
         } catch (err) {
           if (err instanceof ApiError && err.status >= 400 && err.status < 500 && err.status !== 408 && err.status !== 429) {
             const normalized = normalizeError(err, {
@@ -505,10 +653,18 @@ export class SyncEngine {
               error: normalized.userMessage,
               incrementRetry: true,
             });
-            this.setState({
-              status: "conflict",
-              lastError: normalized.userMessage,
-            });
+            const alreadyResolvedOnCloud = await this.reportConflictBestEffort(
+              db,
+              item,
+              normalized.userMessage,
+              err.status,
+            );
+            if (!alreadyResolvedOnCloud) {
+              this.setState({
+                status: "conflict",
+                lastError: normalized.userMessage,
+              });
+            }
             continue;
           }
 
@@ -561,15 +717,28 @@ export class SyncEngine {
       const currentUserId = this.getCurrentUserId?.() ?? null;
       let maxCursor = this.state.lastCursor;
       let needsFullRefresh = false;
+      let outboxChangedInDelta = false;
+      const removedOutboxPayloads: string[] = [];
 
       for (const evt of delta.events) {
         const res = applyRemoteSyncEvent(db, evt, currentUserId);
         if (res.requiresRefresh) {
           needsFullRefresh = true;
         }
+        if (res.outboxChanged) {
+          outboxChangedInDelta = true;
+          removedOutboxPayloads.push(...res.removedOutboxPayloads);
+        }
         if (evt.cursor > maxCursor) maxCursor = evt.cursor;
         this.onDeltaApplied?.(res, evt);
         this.emit(evt);
+      }
+
+      if (outboxChangedInDelta) {
+        const candidateUris = removedOutboxPayloads.flatMap((p) =>
+          extractLocalPhotoUrisFromOutboxPayload(p),
+        );
+        this.cleanupUnreferencedLocalPhotos(db, candidateUris);
       }
 
       if (needsFullRefresh) {
@@ -577,18 +746,22 @@ export class SyncEngine {
         return;
       }
 
+      await this.reconcileLocalConflictsWithServer(db);
+
       const latest = Math.max(maxCursor, delta.latestCursor || 0);
       const nowIso = new Date().toISOString();
       setSyncMetaValue(db, "last_sync_cursor", String(latest));
       setSyncMetaValue(db, "last_synced_at", nowIso);
       await setStoredSyncCursor(latest);
 
+      const counts = getOutboxCounts(db);
       this.setState({
         lastCursor: latest,
         lastSyncedAt: nowIso,
-        status:
-          this.state.conflictOutboxCount > 0 ? "conflict" : "live",
-        lastError: null,
+        pendingOutboxCount: counts.pending,
+        conflictOutboxCount: counts.conflict,
+        status: counts.conflict > 0 ? "conflict" : "live",
+        lastError: counts.conflict > 0 ? this.state.lastError : null,
       });
     } catch (err) {
       if (isSqliteFullError(err)) {
@@ -743,9 +916,12 @@ export class SyncEngine {
       } else if (latestCursor > this.state.lastCursor) {
         await this.catchUpDelta().catch(() => {});
       } else {
+        if (this.state.conflictOutboxCount > 0) {
+          await this.reconcileLocalConflictsWithServer().catch(() => {});
+        }
         this.setState({
           status: this.state.conflictOutboxCount > 0 ? "conflict" : "live",
-          lastError: null,
+          lastError: this.state.conflictOutboxCount > 0 ? this.state.lastError : null,
         });
       }
       return;
@@ -759,6 +935,13 @@ export class SyncEngine {
         evt,
         this.getCurrentUserId?.() ?? null,
       );
+      if (res.removedOutboxPayloads.length > 0) {
+        const candidateUris = res.removedOutboxPayloads.flatMap((p) =>
+          extractLocalPhotoUrisFromOutboxPayload(p),
+        );
+        this.cleanupUnreferencedLocalPhotos(db, candidateUris);
+      }
+      const counts = getOutboxCounts(db);
       const nextCursor = Math.max(this.state.lastCursor, Number(evt.cursor || 0));
       const nowIso = new Date().toISOString();
       await setStoredSyncCursor(nextCursor);
@@ -770,7 +953,10 @@ export class SyncEngine {
         {
           lastCursor: nextCursor,
           lastSyncedAt: nowIso,
-          status: this.state.conflictOutboxCount > 0 ? "conflict" : "live",
+          pendingOutboxCount: counts.pending,
+          conflictOutboxCount: counts.conflict,
+          status: counts.conflict > 0 ? "conflict" : "live",
+          lastError: counts.conflict > 0 ? this.state.lastError : null,
         },
         evt,
       );
