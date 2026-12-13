@@ -508,7 +508,6 @@ export default function NewSaleScreen() {
       <Stack.Screen
         options={{
           title: "New Sale",
-          headerBackTitle: "Back",
           headerRight: renderHeaderCartButton,
         }}
       />

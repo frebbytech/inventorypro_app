@@ -115,4 +115,46 @@ describe("Mobile Device QA & Native Build Checks", () => {
       expect(buf.subarray(0, 8).equals(pngHeader)).toBe(true);
     }
   });
+
+  it("wires Sales tab 2nd, Inventory tab 4th, custom HeaderBackButton, and TimePickerField in mobile settings", () => {
+    const mobileRoot = path.resolve(process.cwd(), "mobile");
+    const tabsLayout = fs.readFileSync(
+      path.join(mobileRoot, "app/(tabs)/_layout.tsx"),
+      "utf8",
+    );
+    const screenNames = Array.from(
+      tabsLayout.matchAll(/<Tabs\.Screen\s+name="([^"]+)"/g),
+    ).map((m) => m[1]);
+    expect(screenNames).toEqual([
+      "index",
+      "sales",
+      "scan",
+      "inventory",
+      "account",
+    ]);
+
+    const rootLayout = fs.readFileSync(
+      path.join(mobileRoot, "app/_layout.tsx"),
+      "utf8",
+    );
+    expect(rootLayout).toContain("headerBackVisible: false");
+    expect(rootLayout).toContain("<HeaderBackButton");
+    expect(rootLayout).not.toContain("headerBackTitle:");
+
+    const settingsSrc = fs.readFileSync(
+      path.join(mobileRoot, "app/settings.tsx"),
+      "utf8",
+    );
+    expect(settingsSrc).toContain("<TimePickerField");
+    expect(settingsSrc).toContain("value={eodClosingTime}");
+    expect(settingsSrc).toContain("value={businessOpeningTime}");
+    expect(settingsSrc).toContain("value={businessClosingTime}");
+    expect(settingsSrc).toContain("value={day.openTime}");
+    expect(settingsSrc).toContain("value={day.closeTime}");
+    // Confirm the 5 time fields are no longer plain <Input> elements
+    expect(settingsSrc).not.toMatch(/<Input[\s\S]{0,120}value=\{eodClosingTime\}/);
+    expect(settingsSrc).not.toMatch(/<Input[\s\S]{0,120}value=\{businessOpeningTime\}/);
+    expect(settingsSrc).not.toMatch(/<Input[\s\S]{0,120}value=\{day\.openTime\}/);
+  });
 });
+

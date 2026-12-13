@@ -57,6 +57,7 @@ import {
   CardTitle,
   Input,
   SegmentedTabs,
+  TimePickerField,
   useToast,
 } from "@/components/ui";
 import {
@@ -2820,18 +2821,19 @@ export default function SettingsScreen() {
                         { color: colors.mutedForeground },
                       ]}
                     >
-                      Report Closing Time (24h HH:MM)
+                      Report Closing Time
                     </Text>
-                    <Input
+                    <TimePickerField
                       value={eodClosingTime}
-                      editable={!isReadOnlyStoreAdmin}
-                      onChangeText={(t) => {
-                        setEodClosingTime(t);
+                      disabled={isReadOnlyStoreAdmin}
+                      placeholder="18:00"
+                      modalTitle="Report Closing Time"
+                      modalSubtitle="Daily revenue digest dispatch time (24h)"
+                      onChange={(nextTime) => {
+                        setEodClosingTime(nextTime);
                         setAlertsError(null);
                         setAlertsSavedMsg(null);
                       }}
-                      placeholder="18:00"
-                      leftIcon={<Clock size={15} color={colors.mutedForeground} />}
                     />
                   </View>
 
@@ -3099,17 +3101,19 @@ export default function SettingsScreen() {
                           { color: colors.mutedForeground },
                         ]}
                       >
-                        Open (HH:MM)
+                        Open
                       </Text>
-                      <Input
+                      <TimePickerField
+                        compact
                         value={businessOpeningTime}
-                        editable={!isReadOnlyStoreAdmin && !business247}
-                        onChangeText={(t) => {
-                          setBusinessOpeningTime(t);
+                        disabled={isReadOnlyStoreAdmin || business247}
+                        placeholder="08:00"
+                        modalTitle="Default Opening Time"
+                        onChange={(nextTime) => {
+                          setBusinessOpeningTime(nextTime);
                           setHoursError(null);
                           setHoursSavedMsg(null);
                         }}
-                        placeholder="08:00"
                       />
                     </View>
                     <View style={[styles.fieldGroup, { flex: 1 }]}>
@@ -3119,17 +3123,19 @@ export default function SettingsScreen() {
                           { color: colors.mutedForeground },
                         ]}
                       >
-                        Close (HH:MM)
+                        Close
                       </Text>
-                      <Input
+                      <TimePickerField
+                        compact
                         value={businessClosingTime}
-                        editable={!isReadOnlyStoreAdmin && !business247}
-                        onChangeText={(t) => {
-                          setBusinessClosingTime(t);
+                        disabled={isReadOnlyStoreAdmin || business247}
+                        placeholder="18:00"
+                        modalTitle="Default Closing Time"
+                        onChange={(nextTime) => {
+                          setBusinessClosingTime(nextTime);
                           setHoursError(null);
                           setHoursSavedMsg(null);
                         }}
-                        placeholder="18:00"
                       />
                     </View>
                   </View>
@@ -3213,19 +3219,21 @@ export default function SettingsScreen() {
                               >
                                 Opens
                               </Text>
-                              <Input
+                              <TimePickerField
+                                compact
                                 value={day.openTime}
-                                editable={!isReadOnlyStoreAdmin}
-                                onChangeText={(t) => {
+                                disabled={isReadOnlyStoreAdmin}
+                                placeholder="08:00"
+                                modalTitle={`${day.label} Opening Time`}
+                                onChange={(nextTime) => {
                                   setWeeklySchedule((prev) =>
                                     prev.map((d, i) =>
-                                      i === index ? { ...d, openTime: t } : d,
+                                      i === index ? { ...d, openTime: nextTime } : d,
                                     ),
                                   );
                                   setHoursError(null);
                                   setHoursSavedMsg(null);
                                 }}
-                                placeholder="08:00"
                               />
                             </View>
                             <View style={{ flex: 1, gap: 4 }}>
@@ -3237,19 +3245,21 @@ export default function SettingsScreen() {
                               >
                                 Closes
                               </Text>
-                              <Input
+                              <TimePickerField
+                                compact
                                 value={day.closeTime}
-                                editable={!isReadOnlyStoreAdmin}
-                                onChangeText={(t) => {
+                                disabled={isReadOnlyStoreAdmin}
+                                placeholder="18:00"
+                                modalTitle={`${day.label} Closing Time`}
+                                onChange={(nextTime) => {
                                   setWeeklySchedule((prev) =>
                                     prev.map((d, i) =>
-                                      i === index ? { ...d, closeTime: t } : d,
+                                      i === index ? { ...d, closeTime: nextTime } : d,
                                     ),
                                   );
                                   setHoursError(null);
                                   setHoursSavedMsg(null);
                                 }}
-                                placeholder="18:00"
                               />
                             </View>
                           </View>

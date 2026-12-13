@@ -46,10 +46,10 @@ export default function TabLayout() {
         }}
       />
       <Tabs.Screen
-        name="inventory"
+        name="sales"
         options={{
-          title: "Inventory",
-          tabBarIcon: ({ color, size }) => <Package size={size} color={color} />,
+          title: "Sales",
+          tabBarIcon: ({ color, size }) => <Receipt size={size} color={color} />,
         }}
       />
       <Tabs.Screen
@@ -62,10 +62,10 @@ export default function TabLayout() {
         }}
       />
       <Tabs.Screen
-        name="sales"
+        name="inventory"
         options={{
-          title: "Sales",
-          tabBarIcon: ({ color, size }) => <Receipt size={size} color={color} />,
+          title: "Inventory",
+          tabBarIcon: ({ color, size }) => <Package size={size} color={color} />,
         }}
       />
       <Tabs.Screen

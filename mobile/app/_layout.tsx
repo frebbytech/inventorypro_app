@@ -15,7 +15,7 @@ import {
 import { ApiProvider } from "@/api/ApiProvider";
 import { AuthProvider, useAuth } from "@/api/AuthProvider";
 import { LoadingState } from "@/components/LoadingState";
-import { ToastProvider, useToast } from "@/components/ui";
+import { HeaderBackButton, ToastProvider, useToast } from "@/components/ui";
 import { ThemeProvider, useTheme } from "@/theme";
 import {
   configureForegroundNotifications,
@@ -105,6 +105,8 @@ function ThemedNavigator() {
             fontSize: 17,
           },
           headerShadowVisible: false,
+          headerBackVisible: false,
+          headerLeft: () => <HeaderBackButton />,
           contentStyle: { backgroundColor: theme.colors.background },
         }}
       >
@@ -122,147 +124,126 @@ function ThemedNavigator() {
             name="product/new"
             options={{
               title: "Add Products",
-              headerBackTitle: "Inventory",
             }}
           />
           <Stack.Screen
             name="product/edit"
             options={{
               title: "Edit Product",
-              headerBackTitle: "Product",
             }}
           />
           <Stack.Screen
             name="product/[id]"
             options={{
               title: "Product Details",
-              headerBackTitle: "Back",
             }}
           />
           <Stack.Screen
             name="categories"
             options={{
               title: "Categories",
-              headerBackTitle: "Back",
             }}
           />
           <Stack.Screen
             name="restocks"
             options={{
               title: "Restock History",
-              headerBackTitle: "Back",
             }}
           />
           <Stack.Screen
             name="sales/new"
             options={{
               title: "New Sale",
-              headerBackTitle: "Back",
             }}
           />
           <Stack.Screen
             name="sales/summary"
             options={{
               title: "Sales Report",
-              headerBackTitle: "Sales",
             }}
           />
           <Stack.Screen
             name="sales/[id]"
             options={{
               title: "Receipt Details",
-              headerBackTitle: "Sales",
             }}
           />
           <Stack.Screen
             name="customers"
             options={{
               title: "Customers",
-              headerBackTitle: "Account",
             }}
           />
           <Stack.Screen
             name="customer/[id]"
             options={{
               title: "Customer Profile",
-              headerBackTitle: "Customers",
             }}
           />
           <Stack.Screen
             name="suppliers"
             options={{
               title: "Suppliers",
-              headerBackTitle: "Account",
             }}
           />
           <Stack.Screen
             name="supplier/[id]"
             options={{
               title: "Supplier Profile",
-              headerBackTitle: "Suppliers",
             }}
           />
           <Stack.Screen
             name="employees"
             options={{
               title: "Team & Cashiers",
-              headerBackTitle: "Account",
             }}
           />
           <Stack.Screen
             name="employee/[id]"
             options={{
               title: "Staff Performance",
-              headerBackTitle: "Team",
             }}
           />
           <Stack.Screen
             name="reports"
             options={{
               title: "Daily Reports",
-              headerBackTitle: "Account",
             }}
           />
           <Stack.Screen
             name="settings"
             options={{
               title: "Settings",
-              headerBackTitle: "Account",
             }}
           />
           <Stack.Screen
             name="audit-logs"
             options={{
               title: "Audit Logs",
-              headerBackTitle: "Account",
             }}
           />
           <Stack.Screen
             name="notifications"
             options={{
               title: "Notifications",
-              headerBackTitle: "Back",
             }}
           />
           <Stack.Screen
             name="messages"
             options={{
               title: "Messages & Broadcasts",
-              headerBackTitle: "Account",
             }}
           />
           <Stack.Screen
             name="security"
             options={{
               title: "Security & 2FA",
-              headerBackTitle: "Account",
             }}
           />
           <Stack.Screen
             name="sync-queue"
             options={{
               title: "Sync Queue & Conflicts",
-              headerBackTitle: "Back",
             }}
           />
         </Stack.Protected>
