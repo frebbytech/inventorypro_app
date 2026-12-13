@@ -166,6 +166,19 @@ describe("Mobile Device QA & Native Build Checks", () => {
     expect(settingsSrc).not.toMatch(/<Input[\s\S]{0,120}value=\{eodClosingTime\}/);
     expect(settingsSrc).not.toMatch(/<Input[\s\S]{0,120}value=\{businessOpeningTime\}/);
     expect(settingsSrc).not.toMatch(/<Input[\s\S]{0,120}value=\{day\.openTime\}/);
+
+    const timePickerSrc = fs.readFileSync(
+      path.join(mobileRoot, "src/components/ui/TimePickerField.tsx"),
+      "utf8",
+    );
+    expect(timePickerSrc).toContain("@react-native-community/datetimepicker");
+    expect(timePickerSrc).toContain("DateTimePickerAndroid.open");
+    expect(timePickerSrc).toContain('mode="time"');
+
+    const mobilePkg = JSON.parse(
+      fs.readFileSync(path.join(mobileRoot, "package.json"), "utf8"),
+    ) as { dependencies?: Record<string, string> };
+    expect(mobilePkg.dependencies?.["@react-native-community/datetimepicker"]).toBeTruthy();
   });
 });
 
