@@ -41,23 +41,23 @@ export function HeaderBackButton({
     <Pressable
       onPress={handlePress}
       hitSlop={8}
+      android_ripple={{ color: colors.accent, borderless: false }}
       accessibilityRole="button"
       accessibilityLabel={accessibilityLabel}
       style={({ pressed }) => [
         styles.button,
         label ? styles.buttonWithLabel : styles.iconOnly,
         {
-          backgroundColor: colors.muted,
-          borderColor: colors.border,
-          borderRadius: radii.lg,
-          opacity: pressed ? 0.8 : 1,
-          transform: [{ scale: pressed ? 0.95 : 1 }],
+          backgroundColor: pressed ? colors.accent : "transparent",
+          borderRadius: radii.full,
+          opacity: pressed ? 0.82 : 1,
+          transform: [{ scale: pressed ? 0.94 : 1 }],
         },
         Platform.OS === "android" ? styles.androidOffset : null,
         style,
       ]}
     >
-      <ChevronLeft size={18} color={colors.foreground} strokeWidth={2.25} />
+      <ChevronLeft size={22} color={colors.foreground} strokeWidth={2.25} />
       {label ? (
         <Text
           numberOfLines={1}
@@ -80,7 +80,7 @@ export function HeaderBackButton({
 const styles = StyleSheet.create({
   button: {
     height: 36,
-    borderWidth: 1,
+    overflow: "hidden",
     flexDirection: "row",
     alignItems: "center",
     justifyContent: "center",

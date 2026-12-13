@@ -107,6 +107,13 @@ function ThemedNavigator() {
           headerShadowVisible: false,
           headerBackVisible: false,
           headerLeft: () => <HeaderBackButton />,
+          unstable_headerLeftItems: () => [
+            {
+              type: "custom",
+              element: <HeaderBackButton />,
+              hidesSharedBackground: true,
+            },
+          ],
           contentStyle: { backgroundColor: theme.colors.background },
         }}
       >

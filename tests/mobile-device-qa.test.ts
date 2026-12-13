@@ -139,7 +139,18 @@ describe("Mobile Device QA & Native Build Checks", () => {
     );
     expect(rootLayout).toContain("headerBackVisible: false");
     expect(rootLayout).toContain("<HeaderBackButton");
+    expect(rootLayout).toContain("unstable_headerLeftItems");
+    expect(rootLayout).toContain("hidesSharedBackground: true");
     expect(rootLayout).not.toContain("headerBackTitle:");
+
+    const backButtonSrc = fs.readFileSync(
+      path.join(mobileRoot, "src/components/ui/HeaderBackButton.tsx"),
+      "utf8",
+    );
+    expect(backButtonSrc).toContain('pressed ? colors.accent : "transparent"');
+    expect(backButtonSrc).toContain("android_ripple");
+    expect(backButtonSrc).not.toContain("borderWidth");
+    expect(backButtonSrc).not.toContain("colors.muted");
 
     const settingsSrc = fs.readFileSync(
       path.join(mobileRoot, "app/settings.tsx"),
