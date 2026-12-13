@@ -142,6 +142,8 @@ describe("Mobile Device QA & Native Build Checks", () => {
     expect(rootLayout).toContain("unstable_headerLeftItems");
     expect(rootLayout).toContain("hidesSharedBackground: true");
     expect(rootLayout).not.toContain("headerBackTitle:");
+    expect(rootLayout).toContain('redirectTo="sign-in"');
+    expect(rootLayout).not.toContain('redirectTo="/sign-in"');
 
     const backButtonSrc = fs.readFileSync(
       path.join(mobileRoot, "src/components/ui/HeaderBackButton.tsx"),

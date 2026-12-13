@@ -117,7 +117,7 @@ function ThemedNavigator() {
           contentStyle: { backgroundColor: theme.colors.background },
         }}
       >
-        <Stack.Protected guard={!hasCompletedOnboarding} redirectTo="/sign-in">
+        <Stack.Protected guard={!hasCompletedOnboarding} redirectTo="sign-in">
           <Stack.Screen name="onboarding" options={{ headerShown: false }} />
         </Stack.Protected>
 
