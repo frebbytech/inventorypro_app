@@ -11,7 +11,7 @@ import {
   HttpStatusError,
   withMobileAuth,
 } from "@/lib/mobile-api";
-import { generateId } from "@/utils/generator";
+import { readClientId } from "@/lib/record-sale";
 
 export const dynamic = "force-dynamic";
 
@@ -89,13 +89,13 @@ export async function POST(req: Request) {
       tenantId,
       clientMutationId: mutationId,
       endpoint: "POST:/api/mobile/v1/customers",
-      handler: async () => {
+      handler: async (claim) => {
         const name = String(body.name ?? "").trim();
         if (!name) {
           throw new HttpStatusError("Customer name is required.", 400);
         }
 
-        const id = generateId();
+        const id = readClientId(body.id);
         const nowIso = new Date().toISOString();
         const email = body.email ? String(body.email).trim() : null;
         const phonenumber = body.phonenumber ? String(body.phonenumber).trim() : null;
@@ -104,6 +104,7 @@ export async function POST(req: Request) {
 
         const trx = await db.transaction();
         try {
+          await claim(trx);
           await trx("customers").insert({
             id,
             tenant_id: tenantId,

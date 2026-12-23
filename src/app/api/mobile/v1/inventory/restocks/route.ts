@@ -79,7 +79,7 @@ export async function POST(req: Request) {
       tenantId,
       clientMutationId: mutationId,
       endpoint: "POST:/api/mobile/v1/inventory/restocks",
-      handler: async () => {
+      handler: async (claim) => {
         const productId = String(body.productId ?? "").trim();
         const quantity = Math.trunc(Number(body.quantity ?? 0));
         if (!productId || !Number.isFinite(quantity) || quantity <= 0) {
@@ -101,6 +101,7 @@ export async function POST(req: Request) {
 
         const trx = await db.transaction();
         try {
+          await claim(trx);
           const product = await trx("products as p")
             .leftJoin("product_categories as pc", "p.category_id", "pc.id")
             .where({ "p.id": productId, "p.tenant_id": tenantId })

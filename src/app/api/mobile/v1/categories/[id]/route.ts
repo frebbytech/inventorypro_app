@@ -29,7 +29,7 @@ export async function PATCH(
         tenantId,
         clientMutationId: mutationId,
         endpoint: `PATCH:/api/mobile/v1/categories/${id}`,
-        handler: async () => {
+        handler: async (claim) => {
           const existing = await db("product_categories")
             .where({ id, tenant_id: tenantId })
             .first();
@@ -65,6 +65,7 @@ export async function PATCH(
           const eventsToPublish: SyncEventRecord[] = [];
           const trx = await db.transaction();
           try {
+            await claim(trx);
             await trx("product_categories")
               .where({ id, tenant_id: tenantId })
               .update(updates);

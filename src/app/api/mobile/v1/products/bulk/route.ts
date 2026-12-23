@@ -13,7 +13,7 @@ import {
   mapProductRow,
   withMobileAuth,
 } from "@/lib/mobile-api";
-import { generateId } from "@/utils/generator";
+import { readClientId } from "@/lib/record-sale";
 
 export const dynamic = "force-dynamic";
 
@@ -28,7 +28,7 @@ export async function POST(req: Request) {
         tenantId,
         clientMutationId: mutationId,
         endpoint: "POST:/api/mobile/v1/products/bulk",
-        handler: async () => {
+        handler: async (claim) => {
           const itemsInput: any[] = Array.isArray(body.items) ? body.items : [];
           if (itemsInput.length === 0) {
             throw new HttpStatusError("No products provided.", 400);
@@ -41,6 +41,7 @@ export async function POST(req: Request) {
 
           const trx = await db.transaction();
           try {
+            await claim(trx);
             for (const item of itemsInput) {
               const name = String(item.name ?? "").trim();
               if (!name) continue;
@@ -53,7 +54,7 @@ export async function POST(req: Request) {
               );
               if (cat.created) newCategoriesCount += 1;
 
-              const id = generateId();
+              const id = readClientId(item.id);
               await trx("products").insert({
                 id,
                 tenant_id: tenantId,

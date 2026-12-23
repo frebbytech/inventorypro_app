@@ -29,7 +29,7 @@ export async function POST(
         tenantId,
         clientMutationId: mutationId,
         endpoint: `POST:/api/mobile/v1/suppliers/transactions/${transactionId}/pay`,
-        handler: async () => {
+        handler: async (claim) => {
           const paymentAmount = Math.max(0, Number(body.paymentAmount ?? 0));
           if (!Number.isFinite(paymentAmount) || paymentAmount <= 0) {
             throw new HttpStatusError(
@@ -44,6 +44,7 @@ export async function POST(
 
           const trx = await db.transaction();
           try {
+            await claim(trx);
             const tx = await trx("supplier_transactions")
               .where({ id: transactionId, tenant_id: tenantId })
               .first();

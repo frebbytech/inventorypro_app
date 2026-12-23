@@ -1,7 +1,6 @@
 "use client";
 
 import { useEffect, useMemo, useState } from "react";
-import _ from "lodash";
 import { toast } from "sonner";
 import {
   Search,
@@ -50,7 +49,7 @@ import {
   PaymentInfo,
 } from "@/types/globals";
 import { currencyFormatter } from "@/config/formatter";
-import { randomCode } from "@/config/helper";
+import { useCheckoutId } from "./useCheckoutId";
 import { useCart } from "@/components/providers/cart-provider";
 import { useSettings } from "@/providers/SettingsProvider";
 import { createProductSales } from "@/actions/sales";
@@ -136,6 +135,7 @@ export function MobilePOSView({
     getTotalItemsBought,
     grandTotal,
   } = useCart();
+  const { getCheckoutId, finishCheckout } = useCheckoutId();
 
   const {
     categoriesFilter,
@@ -302,17 +302,13 @@ export function MobilePOSView({
     if (!canConfirm) return;
     setLoading(true);
     try {
-      const id = _.uniqueId("INVP-");
-      const randomNum = randomCode(10);
-      const uq = `${id}${randomNum}`;
-
       const customer: InsertSalesCustomer = {
         name: customerName,
         phonenumber: customerPhone,
       };
 
       const sales: InsertSales = {
-        receipt_number: uq,
+        checkout_id: getCheckoutId(cartItems),
         customer,
         total_amount: grandTotal,
         payment_mode: paymentMode,
@@ -332,6 +328,7 @@ export function MobilePOSView({
         });
         return;
       }
+      finishCheckout();
 
       toast.success("Payment Done!", {
         position: "top-right",

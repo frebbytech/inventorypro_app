@@ -11,7 +11,7 @@ import {
   HttpStatusError,
   withMobileAuth,
 } from "@/lib/mobile-api";
-import { generateId } from "@/utils/generator";
+import { readClientId } from "@/lib/record-sale";
 
 export const dynamic = "force-dynamic";
 
@@ -30,7 +30,7 @@ export async function POST(
         tenantId,
         clientMutationId: mutationId,
         endpoint: `POST:/api/mobile/v1/suppliers/${supplierId}/transactions`,
-        handler: async () => {
+        handler: async (claim) => {
           const supplier = await db("suppliers")
             .where({ id: supplierId, tenant_id: tenantId })
             .first("id");
@@ -66,7 +66,7 @@ export async function POST(
           const transactionDate = body.transactionDate
             ? String(body.transactionDate)
             : nowIso;
-          const id = generateId("stx");
+          const id = readClientId(body.id, "stx");
           const transactionNo = `SUP-TXN-${Date.now().toString().slice(-6)}`;
           const deliveredBy = body.deliveredBy ? String(body.deliveredBy).trim() : null;
           const notes = body.notes ? String(body.notes).trim() : null;
@@ -74,6 +74,7 @@ export async function POST(
 
           const trx = await db.transaction();
           try {
+            await claim(trx);
             await trx("supplier_transactions").insert({
               id,
               tenant_id: tenantId,

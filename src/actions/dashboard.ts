@@ -504,13 +504,13 @@ export async function getActivityHeatmapData(
         salesRows = await db("sales")
           .select(
             "id as sale_id",
-            "created_at as sale_date",
+            "date as sale_date",
             "total_amount",
             "status",
           )
           .where("tenant_id", tenantId)
           .andWhere("status", "completed")
-          .andWhereBetween("created_at", [startIso, endIso]);
+          .andWhereBetween("date", [startIso, endIso]);
       } catch {
         salesRows = [];
       }

@@ -7,6 +7,7 @@ import {
   HttpStatusError,
   resolveDefaultSupplierIdForTenant,
 } from "@/lib/mobile-api";
+import { readPhoneSale, recordSale } from "@/lib/record-sale";
 import {
   insertSyncEvent,
   publishSyncEvent,
@@ -889,30 +890,16 @@ export async function resolveSyncConflict(opts: {
         const key = `${conflict.entity_type}:${conflict.operation}`;
 
         if (key === "sale:create") {
-          const rawItems = Array.isArray(payload.items) ? payload.items : [];
-          if (rawItems.length === 0) {
+          const alreadySaved = await trx("idempotency_keys")
+            .where({
+              tenant_id: opts.tenantId,
+              client_mutation_id: clientMutationId,
+            })
+            .first("id");
+          if (alreadySaved) {
             throw new HttpStatusError(
-              "Offline sale has no valid items and cannot be force-applied.",
-              400,
-            );
-          }
-
-          // Aggregate requested units per productId so multi-line duplicates don't miscount deficit
-          const requestedByProduct = new Map<string, number>();
-          const orderedItems: Array<{ productId: string; quantity: number }> = [];
-          for (const rawItem of rawItems) {
-            const productId = String(rawItem?.productId ?? "").trim();
-            const qty = Math.trunc(Number(rawItem?.quantity ?? 0));
-            if (!productId || !Number.isFinite(qty) || qty <= 0) {
-              throw new HttpStatusError(
-                "Invalid item quantity in queued offline sale.",
-                400,
-              );
-            }
-            orderedItems.push({ productId, quantity: qty });
-            requestedByProduct.set(
-              productId,
-              (requestedByProduct.get(productId) ?? 0) + qty,
+              "This sale has already been recorded. Discard this conflict instead.",
+              409,
             );
           }
 
@@ -920,7 +907,19 @@ export async function resolveSyncConflict(opts: {
             .where("tenant_id", opts.tenantId)
             .first("tax_rate");
           const taxRatePercent = Math.max(0, Number(settingsRow?.tax_rate ?? 0));
-          const storeTaxRateDecimal = Number((taxRatePercent / 100).toFixed(4));
+          const heldSale = readPhoneSale(
+            payload,
+            Number((taxRatePercent / 100).toFixed(4)),
+          );
+
+          // Add up the units per product, so that two lines of one product count together
+          const requestedByProduct = new Map<string, number>();
+          for (const line of heldSale.lines) {
+            requestedByProduct.set(
+              line.productId,
+              (requestedByProduct.get(line.productId) ?? 0) + line.quantity,
+            );
+          }
 
           // Step A: Verify products exist and auto-restock any stock deficit cleanly
           for (const [productId, totalRequestedQty] of requestedByProduct.entries()) {
@@ -979,190 +978,42 @@ export async function resolveSyncConflict(opts: {
             }
           }
 
-          // Step B: Resolve or create customer within tenant
-          const customerName =
-            String(payload.customerName || "Walk-in Customer").trim() ||
-            "Walk-in Customer";
-          const customerPhone = payload.customerPhone
-            ? String(payload.customerPhone).trim()
-            : "";
-          const paymentMode = ["cash", "momo", "bank", "cheque"].includes(
-            payload.paymentMode,
-          )
-            ? String(payload.paymentMode)
-            : "cash";
-          const discountInput = Math.max(0, Number(payload.discountAmount ?? 0) || 0);
-          const applyTax = Boolean(payload.applyTax);
-          const origNotes = payload.notes ? String(payload.notes).trim() : "";
-
-          let existingCustQuery = trx("customers")
-            .where("tenant_id", opts.tenantId)
-            .whereRaw("LOWER(name) = ?", [customerName.toLowerCase()]);
-          if (customerPhone) {
-            existingCustQuery = existingCustQuery.andWhere(
-              "phonenumber",
-              customerPhone,
-            );
-          }
-          const existingCust = await existingCustQuery.first("id");
-
-          let customerId = "";
-          let createdCust = false;
-          if (existingCust?.id) {
-            customerId = String(existingCust.id);
-          } else {
-            customerId = generateId();
-            createdCust = true;
-            await trx("customers").insert({
-              id: customerId,
-              tenant_id: opts.tenantId,
-              user_id: opts.actorUserId,
-              name: customerName,
-              phonenumber: customerPhone || null,
-              created_at: nowIso,
-              updated_at: nowIso,
-            });
-          }
-
-          // Step C: Deduct stock and compute server-authoritative sale totals
-          const saleId = generateId();
-          const receiptNo = `INVP-${Date.now().toString().slice(-8)}`;
-          let subtotal = 0;
-          const saleItemsRows: any[] = [];
-
-          for (const item of orderedItems) {
-            const affected = await trx("products")
-              .where({ id: item.productId, tenant_id: opts.tenantId })
-              .andWhere("stock_quantity", ">=", item.quantity)
-              .update({
-                stock_quantity: db.raw("stock_quantity - ?", [item.quantity]),
-                version: db.raw("COALESCE(version, 1) + 1"),
-                updated_at: nowIso,
-              });
-
-            if (affected !== 1) {
-              throw new HttpStatusError(
-                "Could not deduct product stock cleanly during force-apply.",
-                409,
-              );
-            }
-
-            const prod = await trx("products")
-              .where({ id: item.productId, tenant_id: opts.tenantId })
-              .first("id", "unit_price", "stock_quantity", "version");
-
-            const unitPrice = Number(prod?.unit_price ?? 0);
-            subtotal += item.quantity * unitPrice;
-
-            saleItemsRows.push({
-              id: generateId(),
-              tenant_id: opts.tenantId,
-              sales_id: saleId,
-              product_id: item.productId,
-              quantity: item.quantity,
-              unit_price: unitPrice,
-              created_at: nowIso,
-              updated_at: nowIso,
-            });
-
-            eventsToPublish.push(
-              await insertSyncEvent(trx, {
-                tenantId: opts.tenantId,
-                entityType: "product",
-                entityId: item.productId,
-                action: "stock_delta",
-                payload: {
-                  delta: -item.quantity,
-                  stock_quantity: Number(prod?.stock_quantity ?? 0),
-                  version: Number(prod?.version ?? 1),
-                },
-                actorUserId: opts.actorUserId,
-              }),
-            );
-          }
-
-          const discountAmount = Math.min(subtotal, discountInput);
-          const taxableBase = Math.max(0, subtotal - discountAmount);
-          const taxRate = applyTax ? storeTaxRateDecimal : 0;
-          const taxAmount = applyTax
-            ? Math.round(taxableBase * taxRate * 100) / 100
-            : 0;
-          const totalAmount = Math.round((taxableBase + taxAmount) * 100) / 100;
-
-          const saleCashierId = await resolveActorForSaleTx(
+          // Step B: Save the sale as the customer saw it, at the time it was made
+          const cashierId = await resolveActorForSaleTx(
             trx,
             opts.tenantId,
             conflict.reported_by_user_id ? String(conflict.reported_by_user_id) : null,
             opts.actorUserId,
           );
-
-          await trx("sales").insert({
-            id: saleId,
-            tenant_id: opts.tenantId,
-            customer_id: customerId,
-            user_id: saleCashierId,
-            receipt_number: receiptNo,
-            date: nowIso,
-            details: JSON.stringify({
-              subtotal,
-              taxRate,
-              taxAmount,
-              discountAmount,
-              amountPaid: totalAmount,
-              notes: origNotes,
-              refunded: false,
+          const sale = await recordSale(trx, {
+            ...heldSale,
+            tenantId: opts.tenantId,
+            cashierId,
+            actorUserId: opts.actorUserId,
+            offline: heldSale.offline ?? {
+              soldAt: String(payload.saleDate ?? ""),
+            },
+            extraDetails: {
               resolvedFromConflictId: String(conflict.id),
               autoRestockedUnits,
-            }),
-            total_amount: totalAmount,
-            payment_mode: paymentMode,
-            status: "completed",
-            created_at: nowIso,
-            updated_at: nowIso,
+            },
           });
+          resolvedSaleId = sale.saleId;
+          eventsToPublish.push(...sale.events);
 
-          await trx("sale_items").insert(saleItemsRows);
-          resolvedSaleId = saleId;
-
-          await trx("idempotency_keys")
-            .insert({
-              id: generateId(),
-              tenant_id: opts.tenantId,
-              client_mutation_id: clientMutationId,
-              endpoint: "POST:/api/mobile/v1/sales",
-              status_code: 201,
-              response_json: JSON.stringify({
-                id: saleId,
-                receiptNo,
-                totalAmount,
-              }),
-              created_at: nowIso,
-            })
-            .onConflict(["tenant_id", "client_mutation_id"])
-            .ignore();
-
-          if (createdCust) {
-            eventsToPublish.push(
-              await insertSyncEvent(trx, {
-                tenantId: opts.tenantId,
-                entityType: "customer",
-                entityId: customerId,
-                action: "upsert",
-                actorUserId: opts.actorUserId,
-              }),
-            );
-          }
-
-          eventsToPublish.push(
-            await insertSyncEvent(trx, {
-              tenantId: opts.tenantId,
-              entityType: "sale",
-              entityId: saleId,
-              action: "upsert",
-              payload: { receipt_number: receiptNo, total_amount: totalAmount },
-              actorUserId: opts.actorUserId,
+          await trx("idempotency_keys").insert({
+            id: generateId(),
+            tenant_id: opts.tenantId,
+            client_mutation_id: clientMutationId,
+            endpoint: "POST:/api/mobile/v1/sales",
+            status_code: 201,
+            response_json: JSON.stringify({
+              id: sale.saleId,
+              receiptNo: sale.receiptNumber,
+              totalAmount: sale.totalAmount,
             }),
-          );
+            created_at: nowIso,
+          });
         } else if (key === "product:stock_adjust") {
           const productId = extractProductIdFromConflict(
             String(conflict.endpoint || ""),

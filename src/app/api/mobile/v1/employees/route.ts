@@ -116,7 +116,7 @@ export async function POST(req: Request) {
         tenantId,
         clientMutationId: mutationId,
         endpoint: "POST:/api/mobile/v1/employees",
-        handler: async () => {
+        handler: async (claim) => {
           const username = String(body.username ?? "").trim();
           const email = String(body.email ?? "").trim().toLowerCase();
           const firstname = String(body.firstname ?? "").trim();
@@ -160,6 +160,7 @@ export async function POST(req: Request) {
 
           const trx = await db.transaction();
           try {
+            await claim(trx);
             await trx("users").insert({
               id,
               tenant_id: tenantId,

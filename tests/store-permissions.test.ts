@@ -208,7 +208,7 @@ describe("web sales", () => {
     asMember(() =>
       createProductSales(
         {
-          receipt_number: `INVP-${generateId()}`,
+          checkout_id: generateId(),
           customer: { name: "Walk-in Customer" },
           total_amount: totalAmount,
           payment_mode: mode as PaymentMode,
@@ -227,6 +227,20 @@ describe("web sales", () => {
       .where("id", result.data!.transactionId)
       .first("total_amount");
     expect(Number(sale.total_amount)).toBe(135.3);
+  });
+
+  it("are saved once when the same checkout is sent again", async () => {
+    const stockBefore = await readStock();
+    const checkout = {
+      checkout_id: generateId(),
+      customer: { name: "Walk-in Customer" },
+      total_amount: 45.1,
+    };
+    const cart = [{ id: productId, name: "Milo", quantity: 1, unit_price: 45.1 }];
+    const first = await asMember(() => createProductSales(checkout, cart));
+    const again = await asMember(() => createProductSales(checkout, cart));
+    expect(again.data).toEqual(first.data);
+    expect(await readStock()).toBe(stockBefore - 1);
   });
 
   it("reject a changed price, a part quantity and an unknown payment method", async () => {

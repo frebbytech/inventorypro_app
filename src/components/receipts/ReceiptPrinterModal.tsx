@@ -58,8 +58,6 @@ interface ReceiptPrinterModalProps {
   receiptData: string | null;
   /** Optional preview total shown on screen while still processing */
   processingTotal?: number;
-  /** Optional preview invoice number while still processing */
-  processingInvoiceId?: string;
   /** Whether to automatically invoke the browser PDF print dialog on complete */
   autoTriggerPrint?: boolean;
 }
@@ -72,7 +70,6 @@ export function ReceiptPrinterModal({
   onOpenChange,
   receiptData,
   processingTotal,
-  processingInvoiceId,
   autoTriggerPrint = true,
 }: ReceiptPrinterModalProps) {
   const { settings } = useSettings();
@@ -80,7 +77,6 @@ export function ReceiptPrinterModal({
   const hasTriggeredPrintRef = useRef(false);
   const openedAtRef = useRef<number>(0);
 
-  const displayInvoice = processingInvoiceId || "PREPARING...";
   const displayTotal = processingTotal ?? 0;
 
   // Reset state when modal opens/closes
@@ -173,7 +169,7 @@ export function ReceiptPrinterModal({
                   </span>
                 </div>
                 <span className="font-mono text-[11px] tabular-nums text-zinc-400">
-                  {displayInvoice}
+                  PREPARING...
                 </span>
               </ReceiptPrinter.Header>
 

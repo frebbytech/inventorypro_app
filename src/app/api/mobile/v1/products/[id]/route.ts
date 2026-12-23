@@ -84,7 +84,7 @@ export async function PATCH(
         tenantId,
         clientMutationId: mutationId,
         endpoint: `PATCH:/api/mobile/v1/products/${id}`,
-        handler: async () => {
+        handler: async (claim) => {
           const existing = await db("products")
             .where({ id, tenant_id: tenantId })
             .first();
@@ -101,6 +101,7 @@ export async function PATCH(
 
           const trx = await db.transaction();
           try {
+            await claim(trx);
             if (body.name !== undefined) {
               const name = String(body.name).trim();
               if (!name) throw new HttpStatusError("Product name is required.", 400);

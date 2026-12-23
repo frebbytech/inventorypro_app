@@ -1,3 +1,4 @@
+import type { Knex } from "knex";
 import { NextResponse } from "next/server";
 import db from "@/db/knex";
 import {
@@ -11,6 +12,7 @@ import {
   resolveDefaultSupplierIdForTenant,
   withMobileAuth,
 } from "@/lib/mobile-api";
+import { isClientId, nextReceiptNumber } from "@/lib/record-sale";
 import { generateId } from "@/utils/generator";
 
 export const dynamic = "force-dynamic";
@@ -28,6 +30,19 @@ function roundMoney(value: number): number {
   return Math.round(value * 100) / 100;
 }
 
+/** The ID to save a phone's record under, or null when this store already has it. */
+async function newRecordId(
+  trx: Knex.Transaction,
+  table: "inventory" | "sales",
+  tenantId: string,
+  phoneId: unknown,
+): Promise<string | null> {
+  if (!isClientId(phoneId)) return generateId();
+  const existing = await trx(table).where("id", phoneId).first("tenant_id");
+  if (!existing) return phoneId;
+  return existing.tenant_id === tenantId ? null : generateId();
+}
+
 export async function POST(req: Request) {
   return withMobileAuth(req, async ({ session, tenantId, clientMutationId }) => {
     const body = await req.json().catch(() => ({}));
@@ -37,7 +52,7 @@ export async function POST(req: Request) {
       tenantId,
       clientMutationId: mutationId,
       endpoint: "POST:/api/mobile/v1/sync/merge",
-      handler: async () => {
+      handler: async (claim) => {
         const categoriesInput: any[] = Array.isArray(body.categories)
           ? body.categories
           : [];
@@ -69,6 +84,7 @@ export async function POST(req: Request) {
 
         const trx = await db.transaction();
         try {
+          await claim(trx);
           const categoryMap = new Map<string, string>();
           const existingCats = await trx("product_categories")
             .where("tenant_id", tenantId)
@@ -200,6 +216,14 @@ export async function POST(req: Request) {
           }
 
           const productMap = new Map<string, string>();
+          // A product that the store already had keeps the store's count, changed by what
+          // the phone delivered and sold. A new one starts with the phone's count, which
+          // already includes them.
+          const stockChanges = new Map<string, number>();
+          const changeStock = (productId: string, change: number) => {
+            const soFar = stockChanges.get(productId);
+            if (soFar !== undefined) stockChanges.set(productId, soFar + change);
+          };
           const existingProducts = await trx("products")
             .where("tenant_id", tenantId)
             .select("id", "name", "barcode", "category_id");
@@ -210,6 +234,7 @@ export async function POST(req: Request) {
           for (const p of existingProducts) {
             const pid = String(p.id);
             productMap.set(pid, pid);
+            stockChanges.set(pid, 0);
             productCategoryById.set(pid, String(p.category_id));
             if (p.barcode && String(p.barcode).trim()) {
               productByBarcode.set(String(p.barcode).trim().toLowerCase(), pid);
@@ -280,11 +305,15 @@ export async function POST(req: Request) {
                 : undefined);
             const qty = Math.trunc(Number(r.quantity ?? 0));
             if (!targetProductId || qty <= 0) continue;
+            if (r.isOpeningStock && stockChanges.has(targetProductId)) continue;
+            const restockId = await newRecordId(trx, "inventory", tenantId, r.id);
+            if (!restockId) continue;
             const catId =
               productCategoryById.get(targetProductId) || generalCatId;
 
+            changeStock(targetProductId, qty);
             await trx("inventory").insert({
-              id: generateId(),
+              id: restockId,
               tenant_id: tenantId,
               user_id: session.id,
               supplier_id: defaultSupplierId,
@@ -298,17 +327,20 @@ export async function POST(req: Request) {
             counts.restocks += 1;
           }
 
-          const existingReceipts = new Set(
-            (
-              await trx("sales")
-                .where("tenant_id", tenantId)
-                .select("receipt_number")
-            ).map((row: any) => String(row.receipt_number || "")),
-          );
-
           for (const s of salesInput) {
-            const receiptNo = String(s.receiptNo || s.receipt_number || "").trim();
-            if (receiptNo && existingReceipts.has(receiptNo)) continue;
+            const phoneReceiptNo = String(s.receiptNo || s.receipt_number || "").trim();
+            const saleId = await newRecordId(trx, "sales", tenantId, s.id);
+            if (!saleId) continue;
+            const sameNumber = phoneReceiptNo
+              ? await trx("sales")
+                  .where({ tenant_id: tenantId, receipt_number: phoneReceiptNo })
+                  .select("date")
+              : [];
+            // Older versions imported sales under another ID. The same number at
+            // another time is a different sale, which needs its own number.
+            if (sameNumber.some((sale) => String(sale.date) === String(s.saleDate))) {
+              continue;
+            }
             const items: any[] = Array.isArray(s.items) ? s.items : [];
             if (items.length === 0) continue;
 
@@ -333,7 +365,6 @@ export async function POST(req: Request) {
               customerMap.set(custKey, resolvedCustId);
             }
 
-            const saleId = generateId();
             const isRefunded = s.status === "refunded";
             // The phone's own total is not trusted: it is worked out from the items.
             const subtotal = items.reduce(
@@ -359,12 +390,17 @@ export async function POST(req: Request) {
               imported: true,
             };
 
+            const receiptNo =
+              phoneReceiptNo && sameNumber.length === 0
+                ? phoneReceiptNo
+                : await nextReceiptNumber(trx, tenantId);
+
             await trx("sales").insert({
               id: saleId,
               tenant_id: tenantId,
               customer_id: resolvedCustId,
               user_id: session.id,
-              receipt_number: receiptNo || `MOB-${Date.now()}`,
+              receipt_number: receiptNo,
               date: s.saleDate || nowIso,
               details: JSON.stringify(detailsPayload),
               total_amount: totalAmount,
@@ -378,10 +414,9 @@ export async function POST(req: Request) {
                 : s.status === "pending"
                   ? "pending"
                   : "completed",
-              created_at: s.saleDate || nowIso,
+              created_at: nowIso,
               updated_at: nowIso,
             });
-            if (receiptNo) existingReceipts.add(receiptNo);
 
             for (const it of items) {
               const prodId =
@@ -390,6 +425,7 @@ export async function POST(req: Request) {
                   ? productByName.get(String(it.productName).trim().toLowerCase())
                   : undefined);
               if (!prodId) continue;
+              if (!isRefunded) changeStock(prodId, -readQuantity(it));
               await trx("sale_items").insert({
                 id: generateId(),
                 tenant_id: tenantId,
@@ -402,6 +438,17 @@ export async function POST(req: Request) {
               });
             }
             counts.sales += 1;
+          }
+
+          for (const [productId, change] of stockChanges) {
+            if (change === 0) continue;
+            await trx("products")
+              .where({ id: productId, tenant_id: tenantId })
+              .update({
+                stock_quantity: trx.raw("MAX(0, stock_quantity + ?)", [change]),
+                version: trx.raw("COALESCE(version, 1) + 1"),
+                updated_at: nowIso,
+              });
           }
 
           eventsToPublish.push(

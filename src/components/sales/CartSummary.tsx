@@ -1,7 +1,6 @@
 "use client";
 
 import { useEffect, useRef, useState, type KeyboardEvent } from "react";
-import uniqueId from "lodash/uniqueId";
 import {
   Banknote,
   Landmark,
@@ -25,7 +24,8 @@ import {
 } from "@/components/ui/dialog";
 import { Label } from "@/components/ui/label";
 import { currencyFormatter } from "@/config/formatter";
-import { hasInvalidValues, randomCode } from "@/config/helper";
+import { hasInvalidValues } from "@/config/helper";
+import { useCheckoutId } from "./useCheckoutId";
 import useLocalStorage from "@/hooks/useLocalStorage";
 import { getPaperConfig } from "@/lib/paperConfig";
 import { printReceiptInBrowser } from "@/lib/printReceiptBrowser";
@@ -169,12 +169,12 @@ const CartSummary = () => {
 
   const [printerModalOpen, setPrinterModalOpen] = useState(false);
   const [receiptModalData, setReceiptModalData] = useState<string | null>(null);
-  const [pendingInvoiceId, setPendingInvoiceId] = useState<string>("");
   const [pendingTotal, setPendingTotal] = useState<number>(0);
 
   const amountInputRef = useRef<HTMLInputElement>(null);
   // Refs, not state: they must be right in the same tick as a key press, before React re-renders.
   const submittingRef = useRef(false);
+  const { getCheckoutId, finishCheckout } = useCheckoutId();
   const justPaidRef = useRef(false);
 
   const isEmpty = !cartItems?.length;
@@ -242,16 +242,14 @@ const CartSummary = () => {
   async function processPayment() {
     submittingRef.current = true;
     setLoading(true);
-    const receiptNo = `${uniqueId("INVP-")}${randomCode(10)}`;
     setPaymentOpen(false);
     setReceiptModalData(null);
-    setPendingInvoiceId(receiptNo);
     setPendingTotal(grandTotal);
     setPrinterModalOpen(true);
 
     try {
       const sales: InsertSales = {
-        receipt_number: receiptNo,
+        checkout_id: getCheckoutId(cartItems),
         customer: userDetails,
         total_amount: grandTotal,
         payment_mode: paymentMode,
@@ -270,6 +268,7 @@ const CartSummary = () => {
         });
         return;
       }
+      finishCheckout();
 
       if (data && settings?.print_after_sale) {
         printReceipt(data);
@@ -725,7 +724,6 @@ const CartSummary = () => {
         open={printerModalOpen}
         onOpenChange={setPrinterModalOpen}
         receiptData={receiptModalData}
-        processingInvoiceId={pendingInvoiceId}
         processingTotal={pendingTotal}
         autoTriggerPrint={true}
       />
