@@ -3,7 +3,7 @@ import db from "@/db/knex";
 import { generateId } from "@/utils/generator";
 import { emitSyncEvent } from "@/lib/sync-bus";
 import { dispatchExpoPushNotifications } from "@/lib/pushNotifications";
-import { buildEmailHtml, sendBulkEmail } from "@/lib/email";
+import { buildEmailHtml, escapeHtml, sendBulkEmail } from "@/lib/email";
 import { sendBulkSms } from "@/lib/sms";
 import {
   parseDbBool,
@@ -35,15 +35,6 @@ export interface MemberSaleAlertDispatchResult {
   emailSent: number;
   smsSent: number;
   skippedReason?: string;
-}
-
-function escapeHtml(value: string): string {
-  return value
-    .replace(/&/g, "&amp;")
-    .replace(/</g, "&lt;")
-    .replace(/>/g, "&gt;")
-    .replace(/"/g, "&quot;")
-    .replace(/'/g, "&#39;");
 }
 
 function formatSaleMoney(amount: number, currency: string): string {
@@ -252,13 +243,13 @@ export async function notifyAdminsOfMemberSale(
           const subject = `[${businessName}] ${title} — ${formattedTotal}`;
           const textBody = `${businessName} Member Sale Alert\n\nCashier: ${memberName}\nReceipt: #${receiptLabel}\nCustomer: ${customerName}\nItems: ${itemLabel}\nPayment: ${paymentLabel}\nTotal: ${formattedTotal}`;
           const htmlBody = buildEmailHtml({
-            businessName: escapeHtml(businessName),
+            businessName,
             logoUrl:
               typeof settingsRow.logo === "string" &&
               settingsRow.logo.startsWith("https://")
                 ? settingsRow.logo
                 : null,
-            title: escapeHtml(title),
+            title,
             bodyHtml: `
               <p>A team member just completed a sale in <strong>${escapeHtml(businessName)}</strong>.</p>
               <table width="100%" cellpadding="6" cellspacing="0" style="border-collapse:collapse;font-size:14px;">

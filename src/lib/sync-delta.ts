@@ -1,17 +1,18 @@
 import "server-only";
+import { toCedis, toPesewas } from "@/lib/money";
 import db from "@/db/knex";
 import {
   getTenantStoreProfile,
   mapProductRow,
   normalizeUtcTimestamp,
   parseDbBool,
-  parseSaleDetails,
 } from "@/lib/mobile-api";
 import type {
   SyncActionType,
   SyncEntityType,
   SyncEventRecord,
 } from "@/lib/sync-bus";
+import { parseSaleDetails } from "@/lib/sale-details";
 
 export interface SyncEventDto {
   cursor: number;
@@ -430,7 +431,7 @@ export async function enrichSyncEventsBatch(
       productName: String(it.product_name || "Product"),
       quantity: q,
       unitPrice: up,
-      subtotal: q * up,
+      subtotal: toCedis(q * toPesewas(up)),
     });
     saleItemsBySaleId.set(sid, list);
   }

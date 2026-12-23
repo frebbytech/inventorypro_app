@@ -1,9 +1,11 @@
 import "server-only";
 import type { Knex } from "knex";
 import { currencyFormatter } from "@/config/formatter";
+import { toCedis, toPesewas } from "@/lib/money";
 import { HttpStatusError } from "@/lib/mobile-error";
 import { insertSyncEvent, type SyncEventRecord } from "@/lib/sync-bus";
 import { generateId } from "@/utils/generator";
+import { recordAudit } from "@/lib/audit";
 
 const PAYMENT_MODES = ["cash", "momo", "bank", "cheque"] as const;
 export type SalePaymentMode = (typeof PAYMENT_MODES)[number];
@@ -39,6 +41,8 @@ export interface RecordSaleInput {
   /** As a fraction: 0.01 is 1%. */
   taxRate?: number;
   notes?: string;
+  /** The largest discount this seller may give, as a percentage of the subtotal. */
+  discountLimitPercent?: number;
   offline?: OfflineSaleRecord;
   extraDetails?: Record<string, unknown>;
 }
@@ -60,8 +64,6 @@ export interface RecordedSale {
   products: SoldProduct[];
   events: SyncEventRecord[];
 }
-
-const toCents = (amount: number) => Math.round(amount * 100);
 
 function readText(value: unknown): string {
   return typeof value === "string" ? value.trim() : "";
@@ -208,11 +210,11 @@ async function findOrCreateCustomer(
   return { id, created: true };
 }
 
-/** Tell the store's admins about an offline sale at prices that have since changed. */
-async function reportPriceChanges(
+/** Tell the store's admins about an offline sale that would not be accepted online. */
+async function askAdminsToCheckSale(
   trx: Knex.Transaction,
   input: RecordSaleInput,
-  sale: { id: string; receiptNumber: string; changes: string[] },
+  sale: { id: string; receiptNumber: string; remarks: string[] },
   nowIso: string,
 ): Promise<SyncEventRecord[]> {
   const admins = await trx("users")
@@ -227,8 +229,8 @@ async function reportPriceChanges(
       tenant_id: input.tenantId,
       user_id: admin.id,
       type: "sale",
-      title: `Check prices on ${sale.receiptNumber}`,
-      message: `This offline sale used prices that differ from the store's. ${sale.changes.join(" ")}`,
+      title: `Check sale ${sale.receiptNumber}`,
+      message: `This sale was made offline. ${sale.remarks.join(" ")}`,
       reference_type: "sale",
       reference_id: sale.id,
       is_read: 0,
@@ -254,7 +256,7 @@ async function reportPriceChanges(
  *
  * Prices come from the store. A seller who saw another price is told before
  * anything is saved. An offline sale has already been paid for, so it keeps the
- * price on the customer's receipt, and the admins are told about the difference.
+ * price and discount on the customer's receipt, and the admins are told about it.
  */
 export async function recordSale(
   trx: Knex.Transaction,
@@ -279,8 +281,10 @@ export async function recordSale(
   const customer = await findOrCreateCustomer(trx, input, nowIso);
 
   const products: SoldProduct[] = [];
-  const priceChanges: string[] = [];
-  let subtotalCents = 0;
+  /** What an admin should look at, for a sale that was already made without a connection. */
+  const remarks: string[] = [];
+  // Sums are in pesewas.
+  let subtotal = 0;
 
   for (const line of input.lines) {
     const affected = await trx("products")
@@ -306,18 +310,18 @@ export async function recordSale(
 
     const storePrice = Number(product.unit_price ?? 0);
     const seenPrice = line.unitPrice ?? storePrice;
-    if (toCents(seenPrice) !== toCents(storePrice)) {
+    if (toPesewas(seenPrice) !== toPesewas(storePrice)) {
       if (!input.offline) {
         throw new HttpStatusError(
           `The price of ${product.name} is now ${currencyFormatter(storePrice)}. Remove it from the cart and add it again.`,
           409,
         );
       }
-      priceChanges.push(
+      remarks.push(
         `${product.name}: sold at ${currencyFormatter(seenPrice)}, store price ${currencyFormatter(storePrice)}.`,
       );
     }
-    subtotalCents += toCents(seenPrice) * line.quantity;
+    subtotal += toPesewas(seenPrice) * line.quantity;
 
     const remainingStock = Number(product.stock_quantity ?? 0);
     products.push({
@@ -347,13 +351,22 @@ export async function recordSale(
     );
   }
 
-  const discountCents = Math.min(
-    subtotalCents,
-    toCents(input.discountAmount ?? 0),
+  const discount = Math.min(
+    subtotal,
+    toPesewas(input.discountAmount ?? 0),
   );
+  const discountLimit = input.discountLimitPercent ?? 100;
+  if (discount * 100 > subtotal * discountLimit) {
+    const problem = `The discount of ${currencyFormatter(toCedis(discount))} is above the ${discountLimit}% that cashiers can give.`;
+    if (!input.offline) {
+      throw new HttpStatusError(`${problem} Ask an admin to make this sale.`, 403);
+    }
+    remarks.push(problem);
+  }
   const taxRate = input.taxRate ?? 0;
-  const taxCents = Math.round((subtotalCents - discountCents) * taxRate);
-  const totalAmount = (subtotalCents - discountCents + taxCents) / 100;
+  const tax = Math.round((subtotal - discount) * taxRate);
+  const total = subtotal - discount + tax;
+  const totalAmount = toCedis(total);
 
   await trx("sales").insert({
     id: saleId,
@@ -363,18 +376,19 @@ export async function recordSale(
     receipt_number: receiptNumber,
     date: saleTime,
     details: JSON.stringify({
-      subtotal: subtotalCents / 100,
+      subtotal: toCedis(subtotal),
       taxRate,
-      taxAmount: taxCents / 100,
-      discountAmount: discountCents / 100,
+      taxAmount: toCedis(tax),
+      discountAmount: toCedis(discount),
       amountPaid: totalAmount,
       notes: input.notes ?? "",
       refunded: false,
       ...(input.offline ? { recordedOffline: true } : {}),
-      ...(priceChanges.length > 0 ? { priceChanges } : {}),
+      ...(remarks.length > 0 ? { remarks } : {}),
       ...input.extraDetails,
     }),
     total_amount: totalAmount,
+    total_amount_pesewas: total,
     payment_mode: input.paymentMode,
     status: "completed",
     created_at: nowIso,
@@ -388,17 +402,33 @@ export async function recordSale(
       product_id: product.id,
       quantity: product.quantity,
       unit_price: product.unitPrice,
+      unit_price_pesewas: toPesewas(product.unitPrice),
       created_at: saleTime,
       updated_at: nowIso,
     })),
   );
 
-  if (priceChanges.length > 0) {
+  await recordAudit(trx, {
+    tenantId,
+    userId: actorUserId,
+    entityType: "sale",
+    entityId: saleId,
+    action: "create",
+    newValues: {
+      receipt_number: receiptNumber,
+      total_amount: totalAmount,
+      discount_amount: toCedis(discount),
+      payment_mode: input.paymentMode,
+      item_count: products.length,
+      ...(remarks.length > 0 ? { remarks } : {}),
+    },
+  });
+  if (remarks.length > 0) {
     events.push(
-      ...(await reportPriceChanges(
+      ...(await askAdminsToCheckSale(
         trx,
         input,
-        { id: saleId, receiptNumber, changes: priceChanges },
+        { id: saleId, receiptNumber, remarks },
         nowIso,
       )),
     );

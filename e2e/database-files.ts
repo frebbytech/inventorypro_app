@@ -11,7 +11,3 @@ export function cleanupE2EDatabaseFiles() {
     }
   }
 }
-
-export default async function globalSetup() {
-  cleanupE2EDatabaseFiles();
-}

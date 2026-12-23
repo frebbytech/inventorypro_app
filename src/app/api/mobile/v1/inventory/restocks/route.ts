@@ -13,6 +13,8 @@ import {
   withMobileAuth,
 } from "@/lib/mobile-api";
 import { generateId } from "@/utils/generator";
+import { recordAudit } from "@/lib/audit";
+import { requireStorePermission } from "@/lib/store-permissions";
 
 export const dynamic = "force-dynamic";
 
@@ -102,6 +104,7 @@ export async function POST(req: Request) {
         const trx = await db.transaction();
         try {
           await claim(trx);
+          await requireStorePermission(trx, tenantId, session.role, "canAdjustStock");
           const product = await trx("products as p")
             .leftJoin("product_categories as pc", "p.category_id", "pc.id")
             .where({ "p.id": productId, "p.tenant_id": tenantId })
@@ -145,6 +148,15 @@ export async function POST(req: Request) {
           const refreshed = await trx("products")
             .where({ id: productId, tenant_id: tenantId })
             .first("stock_quantity", "version");
+
+          await recordAudit(trx, {
+            tenantId,
+            userId: session.id,
+            entityType: "inventory",
+            entityId: id,
+            action: "create",
+            newValues: { product_id: productId, quantity, notes },
+          });
 
           eventsToPublish.push(
             await insertSyncEvent(trx, {

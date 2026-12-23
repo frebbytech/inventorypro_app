@@ -3,19 +3,15 @@
 
 import { revalidatePath } from "next/cache";
 import db from "@/db/knex";
-import { createActivityLog } from "@/actions/activity-logs";
-import { createAuditLog } from "@/actions/audit-logs";
+import { createActivityLog } from "@/lib/activity-log";
+import { createAuditLog } from "@/lib/audit";
 import { getCurrentUser } from "@/actions/_actions";
 import { createUserSession, setAuthCookie } from "@/lib/auth";
-import { DEFAULT_TENANT_ID, DEFAULT_TENANT_SLUG } from "@/lib/tenant";
 import { emitSyncEvent } from "@/lib/sync-bus";
 import {
   createTwoFactorChallengeToken,
-  ensureSecuritySchema,
-  hashOtpCode,
   issueAndSendTwoFactorCode,
   normalizeTwoFactorMethod,
-  verifyTwoFactorChallengeToken,
 } from "@/lib/security";
 import {
   Result,
@@ -24,6 +20,11 @@ import {
 } from "@/types/globals";
 import { generateId } from "@/utils/generator";
 import { checkRole } from "@/utils/roles";
+import {
+  checkTwoFactorCode,
+  findUserForNewCode,
+  recordSuccessfulSignIn,
+} from "@/lib/sign-in";
 
 function mapUserToTwoFactorAccount(
   row: any,
@@ -67,7 +68,6 @@ export async function getStaffTwoFactorAccounts(): Promise<
   }
 
   try {
-    await ensureSecuritySchema();
     const currentUser = await getCurrentUser();
     if (!currentUser?.tenant_id) {
       return Result.fail("Unauthorized");
@@ -118,7 +118,6 @@ export async function updateUserTwoFactor(input: {
   }
 
   try {
-    await ensureSecuritySchema();
     const currentUser = await getCurrentUser();
     if (!currentUser?.tenant_id) {
       return Result.fail("Unauthorized");
@@ -266,7 +265,6 @@ export async function bulkUpdateStaffTwoFactor(input: {
   }
 
   try {
-    await ensureSecuritySchema();
     const currentUser = await getCurrentUser();
     if (!currentUser?.tenant_id) {
       return Result.fail("Unauthorized");
@@ -390,102 +388,13 @@ export async function verifyTwoFactorLogin(input: {
   }>
 > {
   try {
-    await ensureSecuritySchema();
-
-    const parsed = await verifyTwoFactorChallengeToken(input.challengeToken);
-    if (!parsed) {
-      return Result.fail(
-        "Verification session expired. Please sign in again.",
-      );
-    }
-
-    const cleanCode = input.code.replace(/\s+/g, "");
-    if (!/^\d{6}$/.test(cleanCode)) {
-      return Result.fail("Enter the 6-digit verification code.");
-    }
-
-    const challenge = await db("two_factor_codes")
-      .where({
-        id: parsed.codeId,
-        user_id: parsed.userId,
-        tenant_id: parsed.tenantId,
-      })
-      .first();
-
-    if (!challenge || challenge.consumed_at) {
-      return Result.fail(
-        "This verification code is no longer valid. Request a new code or sign in again.",
-      );
-    }
-
-    if (new Date(challenge.expires_at) <= new Date()) {
-      await db("two_factor_codes")
-        .where({ id: challenge.id })
-        .update({ consumed_at: new Date().toISOString() });
-      return Result.fail(
-        "Verification code has expired. Request a new code to continue.",
-      );
-    }
-
-    const attempts = Number(challenge.attempts || 0) + 1;
-    if (attempts > 5) {
-      await db("two_factor_codes")
-        .where({ id: challenge.id })
-        .update({ consumed_at: new Date().toISOString() });
-      return Result.fail(
-        "Too many incorrect attempts. Please sign in again.",
-      );
-    }
-
-    if (hashOtpCode(cleanCode) !== challenge.code_hash) {
-      await db("two_factor_codes")
-        .where({ id: challenge.id })
-        .update({ attempts });
-      const remaining = Math.max(0, 5 - attempts);
-      return Result.fail(
-        remaining > 0
-          ? `Invalid verification code. ${remaining} attempt${remaining === 1 ? "" : "s"} remaining.`
-          : "Too many incorrect attempts. Please sign in again.",
-      );
-    }
-
-    const user = await db("users as u")
-      .leftJoin("tenants as t", "u.tenant_id", "t.id")
-      .select(
-        "u.*",
-        "t.slug as tenant_slug",
-        "t.status as tenant_status",
-        "t.access_mode as tenant_access_mode",
-      )
-      .where("u.id", parsed.userId)
-      .first();
-    if (!user) {
-      return Result.fail("Account not found");
-    }
-    if (user.tenant_status === "suspended") {
-      return Result.fail(
-        "This store workspace is currently suspended. Contact your Super Admin.",
-      );
-    }
-    if (user.tenant_access_mode === "mobile_only") {
-      return Result.fail(
-        "This workspace is restricted to Mobile App access only. Sign in on the InventoryPro mobile app or contact your Super Admin.",
-      );
-    }
-
-    const tenantId = user.tenant_id || parsed.tenantId || DEFAULT_TENANT_ID;
-    const tenantSlug = user.tenant_slug || DEFAULT_TENANT_SLUG;
-    const nowIso = new Date().toISOString();
-
-    await db("two_factor_codes")
-      .where({ id: challenge.id })
-      .update({ consumed_at: nowIso });
-
-    await db("users").where("id", user.id).update({
-      failed_login_attempts: 0,
-      locked_until: null,
-      last_login_at: nowIso,
+    const signIn = await checkTwoFactorCode({
+      challengeToken: String(input.challengeToken ?? ""),
+      code: String(input.code ?? ""),
+      channel: "web",
     });
+    if (!signIn.ok) return Result.fail(signIn.message);
+    const { user, tenantId, tenantSlug } = signIn;
 
     const token = await createUserSession({
       userId: user.id,
@@ -496,6 +405,7 @@ export async function verifyTwoFactorLogin(input: {
     });
 
     await setAuthCookie(token);
+    await recordSuccessfulSignIn(user, tenantId, "web");
 
     await createActivityLog({
       activity_type: "user_login",
@@ -504,7 +414,7 @@ export async function verifyTwoFactorLogin(input: {
       metadata: {
         user_id: user.id,
         tenant_id: tenantId,
-        two_factor_method: parsed.method,
+        two_factor_method: normalizeTwoFactorMethod(user.two_factor_method),
       },
     }).catch(() => {});
 
@@ -534,23 +444,9 @@ export async function resendTwoFactorCode(input: {
   }>
 > {
   try {
-    await ensureSecuritySchema();
-
-    const parsed = await verifyTwoFactorChallengeToken(input.challengeToken);
-    if (!parsed) {
-      return Result.fail(
-        "Verification session expired. Please sign in again.",
-      );
-    }
-
-    const user = await db("users").where("id", parsed.userId).first();
-    if (!user || !user.two_factor_enabled) {
-      return Result.fail(
-        "Two-factor authentication is not active for this account.",
-      );
-    }
-
-    const tenantId = user.tenant_id || parsed.tenantId || DEFAULT_TENANT_ID;
+    const found = await findUserForNewCode(String(input.challengeToken ?? ""), "web");
+    if (!found.ok) return Result.fail(found.message);
+    const { user, tenantId } = found;
     const dispatch = await issueAndSendTwoFactorCode({
       ...user,
       tenant_id: tenantId,

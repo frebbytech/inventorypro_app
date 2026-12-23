@@ -61,15 +61,15 @@ export async function getSalesSummary() {
 
     // Today's sales total
     const todaySales = await db("sales")
-      .sum("total_amount as total")
-      .where("tenant_id", tenantId)
+      .select(db.raw("SUM(total_amount_pesewas) / 100.0 AS total"))
+      .where({ tenant_id: tenantId, status: "completed" })
       .andWhereRaw("DATE(date) = date('now')")
       .first();
 
     // This month's sales total
     const thisMonthSales = await db("sales")
-      .sum("total_amount as total")
-      .where("tenant_id", tenantId)
+      .select(db.raw("SUM(total_amount_pesewas) / 100.0 AS total"))
+      .where({ tenant_id: tenantId, status: "completed" })
       .andWhereRaw(
         "strftime('%Y-%m', date) = strftime('%Y-%m', 'now', 'localtime')",
       )
@@ -77,18 +77,18 @@ export async function getSalesSummary() {
 
     // Total sales all time
     const totalSalesAmount = await db("sales")
-      .where("tenant_id", tenantId)
-      .sum("total_amount as total")
+      .where({ tenant_id: tenantId, status: "completed" })
+      .select(db.raw("SUM(total_amount_pesewas) / 100.0 AS total"))
       .first();
 
     // Monthly sales for current year
     const monthSales = await db("sales")
-      .where("tenant_id", tenantId)
+      .where({ tenant_id: tenantId, status: "completed" })
       .select(
         db.raw("CAST(strftime('%m', date) AS INTEGER) AS month"),
         db.raw("strftime('%Y', date) AS year"),
       )
-      .sum("total_amount AS total_sales")
+      .select(db.raw("SUM(total_amount_pesewas) / 100.0 AS total_sales"))
       .whereRaw("strftime('%Y', date) = strftime('%Y', 'now', 'localtime')")
       .groupByRaw("strftime('%Y', date), strftime('%m', date)")
       .orderByRaw("strftime('%Y', date) ASC, strftime('%m', date) ASC");
@@ -187,15 +187,23 @@ export async function getSalesSummaryByUser(userId: string) {
 
     // Today's sales for user
     const todaySales = await db("sales")
-      .sum("total_amount as total")
-      .where({ tenant_id: tenantId, user_id: effectiveUserId })
+      .select(db.raw("SUM(total_amount_pesewas) / 100.0 AS total"))
+      .where({
+        tenant_id: tenantId,
+        user_id: effectiveUserId,
+        status: "completed",
+      })
       .andWhereRaw("DATE(date) = date('now')")
       .first();
 
     // This month's sales for user
     const thisMonthSales = await db("sales")
-      .sum("total_amount as total")
-      .where({ tenant_id: tenantId, user_id: effectiveUserId })
+      .select(db.raw("SUM(total_amount_pesewas) / 100.0 AS total"))
+      .where({
+        tenant_id: tenantId,
+        user_id: effectiveUserId,
+        status: "completed",
+      })
       .andWhereRaw(
         `${CURRENT_MONTH_EXPR} = CAST(strftime('%m', 'now') AS INTEGER)`,
       )
@@ -206,8 +214,12 @@ export async function getSalesSummaryByUser(userId: string) {
 
     // Total sales for user all time
     const totalSalesAmount = await db("sales")
-      .sum("total_amount as total")
-      .where({ tenant_id: tenantId, user_id: effectiveUserId })
+      .select(db.raw("SUM(total_amount_pesewas) / 100.0 AS total"))
+      .where({
+        tenant_id: tenantId,
+        user_id: effectiveUserId,
+        status: "completed",
+      })
       .first();
 
     const lowStockProducts = await db("products")
@@ -261,8 +273,12 @@ export async function getSalesSummaryByUser(userId: string) {
         db.raw("CAST(strftime('%m', date) AS INTEGER) AS month"),
         db.raw("strftime('%Y', date) AS year"),
       )
-      .sum("total_amount AS total_sales")
-      .where({ tenant_id: tenantId, user_id: effectiveUserId })
+      .select(db.raw("SUM(total_amount_pesewas) / 100.0 AS total_sales"))
+      .where({
+        tenant_id: tenantId,
+        user_id: effectiveUserId,
+        status: "completed",
+      })
       .whereRaw("strftime('%Y', date) = strftime('%Y', 'now', 'localtime')")
       .groupByRaw("strftime('%Y', date), strftime('%m', date)")
       .orderByRaw("strftime('%Y', date) ASC, strftime('%m', date) ASC");
@@ -300,7 +316,7 @@ export async function getSalesSummaryByUser(userId: string) {
 
     const results = await db("v_sale_summary")
       .select(db.raw("date(sale_date) as date_str"))
-      .sum({ revenue: "total_amount" })
+      .select(db.raw("SUM(total_amount_pesewas) / 100.0 AS revenue"))
       .count({ orders: "sale_id" })
       .where({ tenant_id: tenantId, user_id: effectiveUserId, status: "completed" })
       .whereBetween("sale_date", [startDate.toISOString(), endDate.toISOString()])

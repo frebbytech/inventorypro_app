@@ -1,46 +1,21 @@
-import "server-only";
-import db from "@/db/knex";
-import { ensureBaseTables } from "@/lib/base-schema";
-import {
-  DEFAULT_TENANT_ID,
-  DEFAULT_TENANT_NAME,
-  DEFAULT_TENANT_SLUG,
-  applyMultiTenantSchema,
-  normalizeSlug,
-  normalizeTenantAccessMode,
-  rebuildTenantScopedViews,
-} from "@/lib/tenant-schema";
+export const DEFAULT_TENANT_ID = "default-tenant";
+export const DEFAULT_TENANT_NAME = "Inventory Pro";
+export const DEFAULT_TENANT_SLUG = "inventory-pro";
 
-export {
-  DEFAULT_TENANT_ID,
-  DEFAULT_TENANT_NAME,
-  DEFAULT_TENANT_SLUG,
-  normalizeSlug,
-  normalizeTenantAccessMode,
-  rebuildTenantScopedViews,
-};
-
-const globalForTenantSchema = globalThis as typeof globalThis & {
-  __inventoryProMultiTenantSchemaPromise?: Promise<void> | null;
-};
-
-export async function ensureMultiTenantSchema(): Promise<void> {
-  if (globalForTenantSchema.__inventoryProMultiTenantSchemaPromise) {
-    return globalForTenantSchema.__inventoryProMultiTenantSchemaPromise;
-  }
-
-  globalForTenantSchema.__inventoryProMultiTenantSchemaPromise = (async () => {
-    await ensureBaseTables(db);
-    await applyMultiTenantSchema(db);
-  })().catch((err) => {
-    globalForTenantSchema.__inventoryProMultiTenantSchemaPromise = null;
-    console.error("Failed to ensure multi-tenant schema:", err);
-    throw err;
-  });
-
-  return globalForTenantSchema.__inventoryProMultiTenantSchemaPromise;
+export function normalizeSlug(raw: string): string {
+  const cleaned = raw
+    .toLowerCase()
+    .trim()
+    .replace(/[^a-z0-9]+/g, "-")
+    .replace(/^-+|-+$/g, "");
+  return cleaned || `store-${Date.now().toString(36)}`;
 }
 
-export function resetMultiTenantSchemaCache() {
-  globalForTenantSchema.__inventoryProMultiTenantSchemaPromise = null;
+export function normalizeTenantAccessMode(
+  raw: unknown,
+): "both" | "mobile_only" | "web_only" {
+  if (raw === "mobile_only" || raw === "web_only" || raw === "both") {
+    return raw;
+  }
+  return "both";
 }

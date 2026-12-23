@@ -131,6 +131,9 @@ export interface StoreProfile {
   businessHoursNotes?: string;
   printAfterSale?: boolean;
   paperSize?: PaperSize;
+  membersCanRefund?: boolean;
+  membersCanAdjustStock?: boolean;
+  memberDiscountLimitPercent?: number;
 }
 
 export interface UpdateBusinessSettingsInput {

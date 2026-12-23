@@ -1,5 +1,6 @@
 import fs from "node:fs";
 import { chromium, defineConfig } from "@playwright/test";
+import { cleanupE2EDatabaseFiles } from "./e2e/database-files";
 
 function resolveChromiumExecutablePath(): string | undefined {
   const fromEnv = process.env.PLAYWRIGHT_CHROMIUM_EXECUTABLE_PATH?.trim();
@@ -35,6 +36,10 @@ function resolveChromiumExecutablePath(): string | undefined {
 const executablePath = resolveChromiumExecutablePath();
 const baseURL = process.env.PLAYWRIGHT_BASE_URL || "http://127.0.0.1:3100";
 
+// Playwright starts the web server before globalSetup, so an old database has to be
+// deleted here, before the server opens it. Workers load this file too, during the tests.
+if (process.env.TEST_WORKER_INDEX === undefined) cleanupE2EDatabaseFiles();
+
 export default defineConfig({
   testDir: "./e2e",
   fullyParallel: false,
@@ -48,7 +53,6 @@ export default defineConfig({
     ["list"],
     ["html", { open: "never", outputFolder: "playwright-report" }],
   ],
-  globalSetup: "./e2e/global-setup.ts",
   globalTeardown: "./e2e/global-teardown.ts",
   use: {
     baseURL,

@@ -26,6 +26,7 @@ import {
   X,
 } from "lucide-react-native";
 import { useApiClient } from "@/api/ApiProvider";
+import { useAuth } from "@/api/AuthProvider";
 import { EmptyState } from "@/components/EmptyState";
 import { InlineErrorBanner } from "@/components/InlineErrorBanner";
 import { LoadingState } from "@/components/LoadingState";
@@ -38,6 +39,7 @@ import {
   type NormalizedAppError,
 } from "@/utils/errorHandler";
 import { formatDateTime } from "@/utils/formatters";
+import { getStaffPermissions } from "@/utils/permissions";
 
 const QUICK_QTY_PRESETS = [5, 10, 25, 50] as const;
 
@@ -59,6 +61,8 @@ export default function RestocksHistoryScreen() {
     params.productName ? String(params.productName) : undefined,
   );
 
+  const { store, user } = useAuth();
+  const { canAdjustStock } = getStaffPermissions(user?.role, store);
   const [query, setQuery] = useState("");
   const [logs, setLogs] = useState<RestockLogItem[]>([]);
   const [loading, setLoading] = useState(true);
@@ -254,11 +258,13 @@ export default function RestocksHistoryScreen() {
               }
             />
           </View>
-          <Button
-            title="Restock"
-            leftIcon={<Plus size={16} color="#FFFFFF" />}
-            onPress={() => void openRestockModal()}
-          />
+          {canAdjustStock ? (
+            <Button
+              title="Restock"
+              leftIcon={<Plus size={16} color="#FFFFFF" />}
+              onPress={() => void openRestockModal()}
+            />
+          ) : null}
         </View>
 
         {filterProductId ? (
@@ -505,7 +511,7 @@ export default function RestocksHistoryScreen() {
                       setFilterProductName(undefined);
                     }}
                   />
-                ) : (
+                ) : !canAdjustStock ? null : (
                   <Button
                     title="Record Restock"
                     size="sm"

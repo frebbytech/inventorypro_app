@@ -116,6 +116,26 @@ test.describe("Catalog Setup & End-to-End POS Checkout", () => {
       timeout: 15_000,
     });
 
-    errors.assertNoFatalErrors("category, product creation, and POS checkout");
+    // 6. Refund the sale and confirm that the item is back in stock
+    await page.goto("/summary", { waitUntil: "domcontentloaded" });
+    await page.getByRole("button", { name: "Open menu" }).first().click();
+    await page.getByRole("menuitem", { name: "View Details" }).click();
+    await page.getByRole("button", { name: "Refund or cancel" }).click();
+    const refundButton = page.getByRole("button", { name: "Refund sale" });
+    await expect(refundButton).toBeDisabled();
+    await page.getByLabel("Reason").fill("Bottle was leaking");
+    await refundButton.click();
+    await expect(page.getByText("Reason: Bottle was leaking")).toBeVisible({
+      timeout: 15_000,
+    });
+    await expect(page.getByRole("button", { name: "Refund or cancel" })).toBeHidden();
+
+    await page.goto("/sales", { waitUntil: "domcontentloaded" });
+    await page
+      .getByPlaceholder("Search products by name or barcode...")
+      .fill(productName);
+    await expect(page.getByText("20 in stock")).toBeVisible({ timeout: 15_000 });
+
+    errors.assertNoFatalErrors("product creation, POS checkout, and refund");
   });
 });

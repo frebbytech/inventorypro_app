@@ -18,7 +18,6 @@ import {
 } from "@/lib/auth";
 import { getDecryptedApiCredentials } from "@/lib/api-credentials";
 import { runWithAuthContext } from "@/lib/request-context";
-import { ensureSecuritySchema } from "@/lib/security";
 import { sendSms } from "@/lib/sms";
 import { scopeSyncEventsForUser, type SyncEventDto } from "@/lib/sync-delta";
 import type { CartItem, PaymentMode } from "@/types/globals";
@@ -38,7 +37,6 @@ async function readStock(): Promise<number> {
 }
 
 beforeAll(async () => {
-  await ensureSecuritySchema();
   const suffix = generateId("perm").slice(-8);
   const account = await registerWorkspaceAccount({
     storeName: `Permission Store ${suffix}`,

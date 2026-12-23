@@ -9,9 +9,10 @@ import {
 import {
   extractClientMutationId,
   HttpStatusError,
-  parseSaleDetails,
   withMobileAuth,
 } from "@/lib/mobile-api";
+import { toCedis } from "@/lib/money";
+import { parseSaleDetails } from "@/lib/sale-details";
 
 export const dynamic = "force-dynamic";
 
@@ -36,9 +37,11 @@ export async function GET(
       .select("s.*", "u.username as cashier_name");
 
     const completedSales = salesRows.filter((s: any) => s.status === "completed");
-    const totalSpent = completedSales.reduce(
-      (sum: number, s: any) => sum + Number(s.total_amount ?? 0),
-      0,
+    const totalSpent = toCedis(
+      completedSales.reduce(
+        (sum: number, s: any) => sum + Number(s.total_amount_pesewas ?? 0),
+        0,
+      ),
     );
 
     const saleIds = salesRows.map((s: any) => s.id);
@@ -162,7 +165,7 @@ export async function PATCH(
             .where({ customer_id: id, tenant_id: tenantId, status: "completed" })
             .select(
               db.raw("COUNT(*) as order_count"),
-              db.raw("COALESCE(SUM(total_amount), 0) as total_spent"),
+              db.raw("COALESCE(SUM(total_amount_pesewas), 0) / 100.0 as total_spent"),
               db.raw("MAX(date) as last_order_at"),
             )
             .first(),

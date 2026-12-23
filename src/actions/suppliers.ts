@@ -4,8 +4,8 @@
 import db from "@/db/knex";
 import { InsertSupplier, Result, SupplierInfoView } from "@/types/globals";
 import { revalidatePath } from "next/cache";
-import { createAuditLog } from "./audit-logs";
-import { createActivityLog } from "./activity-logs";
+import { createAuditLog } from "@/lib/audit";
+import { createActivityLog } from "@/lib/activity-log";
 import { getCurrentUser } from "./_actions";
 import { generateId } from "@/utils/generator";
 import { checkRole } from "@/utils/roles";

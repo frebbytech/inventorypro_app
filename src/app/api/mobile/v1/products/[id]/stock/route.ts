@@ -12,6 +12,8 @@ import {
   mapProductRow,
   withMobileAuth,
 } from "@/lib/mobile-api";
+import { recordAudit } from "@/lib/audit";
+import { requireStorePermission } from "@/lib/store-permissions";
 
 export const dynamic = "force-dynamic";
 
@@ -36,6 +38,7 @@ export async function PATCH(
         const trx = await db.transaction();
         try {
           await claim(trx);
+          await requireStorePermission(trx, tenantId, session.role, "canAdjustStock");
           if (typeof body.delta === "number" && Number.isFinite(body.delta)) {
             const delta = Math.trunc(body.delta);
             actualDelta = delta;
@@ -92,6 +95,19 @@ export async function PATCH(
           const refreshed = await trx("products")
             .where({ id, tenant_id: tenantId })
             .first("stock_quantity", "version");
+          const newQuantity = Number(refreshed?.stock_quantity ?? 0);
+          await recordAudit(trx, {
+            tenantId,
+            userId: session.id,
+            entityType: "product",
+            entityId: id,
+            action: "update",
+            oldValues: { stock_quantity: newQuantity - actualDelta },
+            newValues: {
+              stock_quantity: newQuantity,
+              reason: String(body.reason ?? "").trim() || "No reason given",
+            },
+          });
 
           eventsToPublish.push(
             await insertSyncEvent(trx, {
@@ -101,7 +117,7 @@ export async function PATCH(
               action: "stock_delta",
               payload: {
                 delta: actualDelta,
-                stock_quantity: Number(refreshed?.stock_quantity ?? 0),
+                stock_quantity: newQuantity,
                 version: Number(refreshed?.version ?? 1),
                 reason: body.reason ? String(body.reason) : undefined,
               },

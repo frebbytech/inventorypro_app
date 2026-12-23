@@ -5,13 +5,35 @@ import { getJwtSigningSecretBytes } from "@/lib/env-secrets";
 const COOKIE_NAME = process.env.COOKIE_NAME || "auth_session";
 const SUPER_ADMIN_COOKIE_NAME = "super_admin_session";
 
+/** `CORS_ALLOWED_ORIGINS` is a list such as "https://a.example,https://b.example". */
+function isAllowedOrigin(origin: string): boolean {
+  if (
+    process.env.NODE_ENV !== "production" &&
+    /^http:\/\/(localhost|127\.0\.0\.1)(:\d+)?$/.test(origin)
+  ) {
+    return true;
+  }
+  return (process.env.CORS_ALLOWED_ORIGINS ?? "")
+    .split(",")
+    .map((allowed) => allowed.trim())
+    .includes(origin);
+}
+
 export default async function proxy(request: NextRequest) {
   const { pathname } = request.nextUrl;
 
-  // Allow cross-origin calls from mobile / Expo Web to /api/mobile/* and /api/upload
+  // The installed phone app needs no permission to call the API. A browser on another
+  // address does, and only gets it when that address is listed.
   if (pathname.startsWith("/api/mobile") || pathname === "/api/upload") {
+    const origin = request.headers.get("origin");
+    if (!origin || !isAllowedOrigin(origin)) {
+      return request.method === "OPTIONS"
+        ? new NextResponse(null, { status: 204 })
+        : NextResponse.next();
+    }
     const corsHeaders: Record<string, string> = {
-      "Access-Control-Allow-Origin": "*",
+      "Access-Control-Allow-Origin": origin,
+      Vary: "Origin",
       "Access-Control-Allow-Methods": "GET, POST, PUT, PATCH, DELETE, OPTIONS",
       "Access-Control-Allow-Headers":
         "Content-Type, Authorization, X-Client-Mutation-Id",

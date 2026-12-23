@@ -3,13 +3,12 @@ import fs from "node:fs";
 import fsp from "node:fs/promises";
 import path from "node:path";
 import db from "@/db/knex";
-import { applyMultiTenantSchema } from "@/lib/tenant-schema";
 import {
   getFirebaseStorageConfig,
   type FirebaseStorageConfig,
 } from "@/lib/firebase-storage";
 import {
-  ensureSuperAdminSchema,
+  ensureRootSuperAdmin,
   getPlatformMobileConfig,
 } from "@/lib/super-admin";
 import { isPlaceholderSecret } from "@/lib/env-secrets";
@@ -241,8 +240,7 @@ function maskPushToken(token: unknown): string {
 }
 
 export async function getProductionOpsSnapshot(): Promise<ProductionOpsSnapshot> {
-  await ensureSuperAdminSchema();
-  await applyMultiTenantSchema(db);
+  await ensureRootSuperAdmin();
 
   const [database, storageDisk, platformConfig, claimedAdminRow] =
     await Promise.all([
@@ -574,7 +572,6 @@ export async function getProductionOpsSnapshot(): Promise<ProductionOpsSnapshot>
 }
 
 export async function revokeBoundPushDevice(deviceId: string): Promise<boolean> {
-  await applyMultiTenantSchema(db);
   const count = await db("mobile_push_tokens")
     .where("id", deviceId)
     .update({

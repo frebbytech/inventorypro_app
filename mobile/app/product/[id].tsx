@@ -50,12 +50,14 @@ import {
   isLocalDeviceImageUri,
   resolveProductImageUri,
 } from "@/utils/productImage";
+import { getStaffPermissions } from "@/utils/permissions";
 
 export default function ProductDetailScreen() {
   const { id } = useLocalSearchParams<{ id: string }>();
   const { theme } = useTheme();
   const api = useApiClient();
-  const { store, serverUrl, workspaceMode } = useAuth();
+  const { store, user, serverUrl, workspaceMode } = useAuth();
+  const { canAdjustStock } = getStaffPermissions(user?.role, store);
   const toast = useToast();
   const router = useRouter();
   const { colors, spacing, radii, typography, fontFamilies } = theme;
@@ -569,6 +571,8 @@ export default function ProductDetailScreen() {
           </View>
 
           <View style={styles.quickAdjustRow}>
+            {canAdjustStock ? (
+              <>
             <Button
               title="-1"
               variant="outline"
@@ -599,6 +603,8 @@ export default function ProductDetailScreen() {
               disabled={adjusting}
               onPress={() => void handleAdjustStock(10)}
             />
+              </>
+            ) : null}
             <Button
               title="Sell"
               size="sm"
@@ -614,6 +620,8 @@ export default function ProductDetailScreen() {
             />
           </View>
 
+          {canAdjustStock ? (
+            <>
           <View style={styles.customAdjustRow}>
             <View style={{ flex: 1 }}>
               <Input
@@ -637,6 +645,12 @@ export default function ProductDetailScreen() {
             onChangeText={setAdjustReason}
             placeholder="Optional adjustment note (e.g. Supplier delivery)"
           />
+            </>
+          ) : (
+            <Text style={[typography.caption, { color: colors.mutedForeground }]}>
+              Only an admin can change the stock count.
+            </Text>
+          )}
 
           {adjustError ? (
             <Text style={[typography.caption, { color: colors.dangerText }]}>

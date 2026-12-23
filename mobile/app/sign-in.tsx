@@ -595,12 +595,12 @@ export default function SignInScreen() {
                           },
                         ]}
                       >
-                        New Password (at least 8 characters)
+                        New Password (at least 10 characters)
                       </Text>
                       <Input
                         value={newPassword}
                         onChangeText={setNewPassword}
-                        accessibilityLabel="New password, at least 8 characters"
+                        accessibilityLabel="New password, at least 10 characters"
                         secureTextEntry={!showPassword}
                         autoCapitalize="none"
                         autoCorrect={false}

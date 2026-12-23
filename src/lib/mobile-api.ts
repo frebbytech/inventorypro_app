@@ -6,6 +6,8 @@ import {
   buildDefaultSettingsRow,
   type SessionUser as ServerSessionUser,
 } from "@/lib/auth";
+import { parseSaleDetails } from "@/lib/sale-details";
+import { toCedis, toPesewas } from "@/lib/money";
 import { runWithAuthContext } from "@/lib/request-context";
 import { decrypt } from "@/lib/encryption";
 import {
@@ -20,6 +22,7 @@ import {
   sanitizeServerMessage,
   type MobileErrorCode,
 } from "./mobile-error";
+import { DEFAULT_DISCOUNT_LIMIT_PERCENT } from "@/lib/store-permissions";
 
 export {
   HttpStatusError,
@@ -109,6 +112,9 @@ export interface MobileStoreProfile {
   businessHoursNotes: string;
   printAfterSale: boolean;
   paperSize: "thermal_58mm" | "thermal_80mm" | "a4";
+  membersCanRefund: boolean;
+  membersCanAdjustStock: boolean;
+  memberDiscountLimitPercent: number;
 }
 
 export type MobileMemberSaleAlertChannel = "in_app" | "email" | "sms";
@@ -395,24 +401,12 @@ export async function getTenantStoreProfile(
     businessHoursNotes: String(settings?.business_hours_notes || ""),
     printAfterSale: parseDbBool(settings?.print_after_sale, true),
     paperSize: normalizePaperSize(settings?.paper_size),
+    membersCanRefund: parseDbBool(settings?.members_can_refund, false),
+    membersCanAdjustStock: parseDbBool(settings?.members_can_adjust_stock, false),
+    memberDiscountLimitPercent: Number(
+      settings?.member_discount_limit_percent ?? DEFAULT_DISCOUNT_LIMIT_PERCENT,
+    ),
   };
-}
-
-export function parseSaleDetails(raw: unknown): Record<string, any> {
-  if (!raw) return {};
-  if (typeof raw === "object") return raw as Record<string, any>;
-  if (typeof raw === "string") {
-    const trimmed = raw.trim();
-    if (!trimmed) return {};
-    try {
-      const parsed = JSON.parse(trimmed);
-      if (parsed && typeof parsed === "object") return parsed;
-      return { notes: String(parsed) };
-    } catch {
-      return { notes: trimmed };
-    }
-  }
-  return {};
 }
 
 export function extractClientMutationId(
@@ -541,10 +535,12 @@ export async function getSaleReceiptDetailDto(
 
   const store = await getTenantStoreProfile(tenantId, fallbackUser);
   const details = parseSaleDetails(sale.details);
-  const computedSubtotal = items.reduce(
-    (sum: number, item: any) =>
-      sum + Number(item.quantity ?? 0) * Number(item.unit_price ?? 0),
-    0,
+  const computedSubtotal = toCedis(
+    items.reduce(
+      (sum: number, item: any) =>
+        sum + Number(item.quantity ?? 0) * toPesewas(item.unit_price),
+      0,
+    ),
   );
   const totalAmount = Number(sale.total_amount ?? 0);
   const isRefunded =
@@ -585,7 +581,7 @@ export async function getSaleReceiptDetailDto(
         productName: String(it.product_name || "Product"),
         quantity: q,
         unitPrice: up,
-        subtotal: q * up,
+        subtotal: toCedis(q * toPesewas(up)),
       };
     }),
   };
@@ -780,9 +776,9 @@ export async function buildSalesReportDto(
             "si.sales_id",
             "si.product_id",
             "p.name as product_name",
-            "p.cost_price",
+            "p.cost_price_pesewas",
             "si.quantity",
-            "si.unit_price",
+            "si.unit_price_pesewas",
           )
       : [];
 
@@ -798,7 +794,7 @@ export async function buildSalesReportDto(
 
   for (const s of salesRows) {
     const details = parseSaleDetails(s.details);
-    const amount = Number(s.total_amount ?? 0);
+    const amount = Number(s.total_amount_pesewas ?? 0);
     const isRefunded = s.status === "failed" || Boolean(details.refunded);
 
     if (isRefunded) {
@@ -810,8 +806,8 @@ export async function buildSalesReportDto(
     if (s.status === "completed") {
       completedCount += 1;
       grossRevenue += amount;
-      totalDiscount += Number(details.discountAmount ?? 0);
-      totalTax += Number(details.taxAmount ?? 0);
+      totalDiscount += toPesewas(details.discountAmount);
+      totalTax += toPesewas(details.taxAmount);
       completedSaleIds.add(String(s.id));
 
       const mode = String(s.payment_mode || "cash");
@@ -832,8 +828,8 @@ export async function buildSalesReportDto(
   for (const item of itemRows) {
     if (!completedSaleIds.has(String(item.sales_id))) continue;
     const qty = Number(item.quantity ?? 0);
-    const up = Number(item.unit_price ?? 0);
-    const cost = Number(item.cost_price ?? 0);
+    const up = Number(item.unit_price_pesewas ?? 0);
+    const cost = Number(item.cost_price_pesewas ?? 0);
     const rev = qty * up;
     totalUnitsSold += qty;
     estimatedCost += qty * cost;
@@ -854,7 +850,7 @@ export async function buildSalesReportDto(
   const profitMarginPercent =
     grossRevenue > 0 ? (grossProfit / grossRevenue) * 100 : 0;
   const averageOrderValue =
-    completedCount > 0 ? grossRevenue / completedCount : 0;
+    completedCount > 0 ? toCedis(grossRevenue) / completedCount : 0;
 
   const modes: Array<"cash" | "momo" | "bank" | "cheque"> = [
     "cash",
@@ -867,26 +863,27 @@ export async function buildSalesReportDto(
     return {
       paymentMode: mode,
       count: entry.count,
-      amount: entry.amount,
+      amount: toCedis(entry.amount),
       sharePercent: grossRevenue > 0 ? (entry.amount / grossRevenue) * 100 : 0,
     };
   });
 
   const topProducts = Array.from(productAgg.values())
     .sort((a, b) => b.revenue - a.revenue)
-    .slice(0, 10);
+    .slice(0, 10)
+    .map((product) => ({ ...product, revenue: toCedis(product.revenue) }));
 
   return {
     dateRange,
     currency: store.currency,
     completedCount,
     refundedCount,
-    grossRevenue,
-    refundedAmount,
-    totalDiscount,
-    totalTax,
-    estimatedCost,
-    grossProfit,
+    grossRevenue: toCedis(grossRevenue),
+    refundedAmount: toCedis(refundedAmount),
+    totalDiscount: toCedis(totalDiscount),
+    totalTax: toCedis(totalTax),
+    estimatedCost: toCedis(estimatedCost),
+    grossProfit: toCedis(grossProfit),
     profitMarginPercent,
     averageOrderValue,
     totalUnitsSold,
@@ -947,9 +944,9 @@ export async function buildDailyReportDto(
             "si.sales_id",
             "si.product_id",
             "p.name as product_name",
-            "p.cost_price",
+            "p.cost_price_pesewas",
             "si.quantity",
-            "si.unit_price",
+            "si.unit_price_pesewas",
           )
       : [];
 
@@ -969,7 +966,7 @@ export async function buildDailyReportDto(
 
   for (const s of salesRows) {
     const details = parseSaleDetails(s.details);
-    const amount = Number(s.total_amount ?? 0);
+    const amount = Number(s.total_amount_pesewas ?? 0);
     const isRefunded = s.status === "failed" || Boolean(details.refunded);
 
     if (isRefunded) {
@@ -981,8 +978,8 @@ export async function buildDailyReportDto(
     if (s.status === "completed") {
       completedCount += 1;
       grossRevenue += amount;
-      totalDiscount += Number(details.discountAmount ?? 0);
-      totalTax += Number(details.taxAmount ?? 0);
+      totalDiscount += toPesewas(details.discountAmount);
+      totalTax += toPesewas(details.taxAmount);
       completedIds.add(String(s.id));
 
       const mode = String(s.payment_mode || "cash");
@@ -1017,8 +1014,8 @@ export async function buildDailyReportDto(
   for (const item of itemRows) {
     if (!completedIds.has(String(item.sales_id))) continue;
     const qty = Number(item.quantity ?? 0);
-    const up = Number(item.unit_price ?? 0);
-    const cost = Number(item.cost_price ?? 0);
+    const up = Number(item.unit_price_pesewas ?? 0);
+    const cost = Number(item.cost_price_pesewas ?? 0);
     totalUnitsSold += qty;
     estimatedCost += qty * cost;
 
@@ -1049,31 +1046,32 @@ export async function buildDailyReportDto(
     totalTransactions: salesRows.length,
     completedCount,
     refundedCount,
-    grossRevenue,
-    refundedAmount,
-    totalDiscount,
-    totalTax,
-    estimatedCost,
-    grossProfit,
+    grossRevenue: toCedis(grossRevenue),
+    refundedAmount: toCedis(refundedAmount),
+    totalDiscount: toCedis(totalDiscount),
+    totalTax: toCedis(totalTax),
+    estimatedCost: toCedis(estimatedCost),
+    grossProfit: toCedis(grossProfit),
     profitMarginPercent:
       grossRevenue > 0 ? (grossProfit / grossRevenue) * 100 : 0,
     averageOrderValue:
-      completedCount > 0 ? grossRevenue / completedCount : 0,
+      completedCount > 0 ? toCedis(grossRevenue) / completedCount : 0,
     totalUnitsSold,
     paymentBreakdown: modes.map((mode) => {
       const e = paymentTotals.get(mode) || { count: 0, amount: 0 };
       return {
         paymentMode: mode,
         count: e.count,
-        amount: e.amount,
+        amount: toCedis(e.amount),
         sharePercent: grossRevenue > 0 ? (e.amount / grossRevenue) * 100 : 0,
       };
     }),
     topProducts: Array.from(productAgg.values())
       .sort((a, b) => b.revenue - a.revenue)
-      .slice(0, 10),
-    cashierBreakdown: Array.from(cashierAgg.values()).sort(
-      (a, b) => b.revenue - a.revenue,
-    ),
+      .slice(0, 10)
+    .map((product) => ({ ...product, revenue: toCedis(product.revenue) })),
+    cashierBreakdown: Array.from(cashierAgg.values())
+      .sort((a, b) => b.revenue - a.revenue)
+      .map((cashier) => ({ ...cashier, revenue: toCedis(cashier.revenue) })),
   };
 }

@@ -10,10 +10,13 @@ import {
 import {
   extractClientMutationId,
   HttpStatusError,
-  parseSaleDetails,
   withMobileAuth,
 } from "@/lib/mobile-api";
 import { generateId } from "@/utils/generator";
+import { parseSaleDetails } from "@/lib/sale-details";
+import { recordAudit } from "@/lib/audit";
+import { getPasswordProblem } from "@/lib/password-policy";
+import { alertNewAdmin } from "@/lib/security-alerts";
 
 export const dynamic = "force-dynamic";
 
@@ -153,6 +156,9 @@ export async function POST(req: Request) {
             );
           }
 
+          const passwordProblem = getPasswordProblem(password, { username, email });
+          if (passwordProblem) throw new HttpStatusError(passwordProblem, 400);
+
           const id = generateId();
           const nowIso = new Date().toISOString();
           const passwordHash = await hashPassword(password);
@@ -174,6 +180,14 @@ export async function POST(req: Request) {
               created_at: nowIso,
               updated_at: nowIso,
             });
+            await recordAudit(trx, {
+              tenantId,
+              userId: session.id,
+              entityType: "user",
+              entityId: id,
+              action: "create",
+              newValues: { username, email, role, firstname, lastname, phonenumber },
+            });
             eventsToPublish.push(
               await insertSyncEvent(trx, {
                 tenantId,
@@ -191,6 +205,14 @@ export async function POST(req: Request) {
 
           for (const evt of eventsToPublish) {
             publishSyncEvent(evt);
+          }
+          if (role === "admin") {
+            await alertNewAdmin({
+              tenantId,
+              userId: id,
+              username,
+              addedBy: session.username,
+            });
           }
 
           return {

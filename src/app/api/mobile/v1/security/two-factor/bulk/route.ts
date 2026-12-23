@@ -1,9 +1,9 @@
 import { NextResponse } from "next/server";
 import db from "@/db/knex";
-import { createActivityLog } from "@/actions/activity-logs";
-import { createAuditLog } from "@/actions/audit-logs";
+import { createActivityLog } from "@/lib/activity-log";
+import { createAuditLog } from "@/lib/audit";
 import { emitSyncEvent } from "@/lib/sync-bus";
-import { ensureSecuritySchema, normalizeTwoFactorMethod } from "@/lib/security";
+import { normalizeTwoFactorMethod } from "@/lib/security";
 import { HttpStatusError, withMobileAuth } from "@/lib/mobile-api";
 
 export const dynamic = "force-dynamic";
@@ -12,7 +12,6 @@ export async function POST(req: Request) {
   return withMobileAuth(
     req,
     async ({ session, tenantId }) => {
-      await ensureSecuritySchema();
 
       const body = await req.json().catch(() => ({}));
       const rawUserIds = Array.isArray(body.userIds) ? body.userIds : [];

@@ -22,6 +22,7 @@ import AppearanceSettings from "@/components/settings/AppearanceSettings";
 import LanguageCurrencySettings from "@/components/settings/LanguageCurrencySettings";
 import { getPageMetadata } from "@/lib/metadata";
 import { Metadata } from "next";
+import PermissionSettings from "@/components/settings/PermissionSettings";
 import PrintingSettings from "@/components/settings/PrintingSettings";
 import { getApiSettings } from "@/actions/api-settings";
 import ApiSettings from "@/components/settings/ApiSettings";
@@ -92,6 +93,7 @@ export default async function SettingsPage() {
               {/* <Printer className="h-4 w-4" /> */}
               Printing
             </TabsTrigger>
+            {isAdmin && <TabsTrigger value="permissions">Permissions</TabsTrigger>}
             <TabsTrigger value="api">API Integration</TabsTrigger>
             {isAdmin && <TabsTrigger value="security">Security</TabsTrigger>}
             {isAdmin && (
@@ -121,6 +123,11 @@ export default async function SettingsPage() {
           <TabsContent value="printing">
             <PrintingSettings settings={settings} />
           </TabsContent>
+          {isAdmin && (
+            <TabsContent value="permissions">
+              <PermissionSettings settings={settings} />
+            </TabsContent>
+          )}
           <TabsContent value="api">
             <ApiSettings
               apiSettings={apiSettings}

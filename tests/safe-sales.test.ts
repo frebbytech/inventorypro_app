@@ -6,17 +6,15 @@ import { POST as mergePost } from "@/app/api/mobile/v1/sync/merge/route";
 import db from "@/db/knex";
 import {
   createUserSession,
-  ensureAuthSchema,
+  seedInitialAdmin,
   registerWorkspaceAccount,
 } from "@/lib/auth";
-import { ensureSecuritySchema } from "@/lib/security";
 import { createTenantSyncSseResponse } from "@/lib/sse-stream";
 import { insertSyncEvent } from "@/lib/sync-bus";
 import {
   resolveSyncConflict,
   upsertReportedSyncConflict,
 } from "@/lib/sync-conflicts";
-import { applyMultiTenantSchema } from "@/lib/tenant-schema";
 import { generateId } from "@/utils/generator";
 
 type Handler = (req: Request) => Promise<Response>;
@@ -86,8 +84,7 @@ const phoneSale = (productId: string, unitPrice: number, overrides = {}) => ({
 });
 
 beforeAll(async () => {
-  await ensureAuthSchema();
-  await ensureSecuritySchema();
+  await seedInitialAdmin();
 });
 
 describe("sales sent by the phone", () => {
@@ -179,7 +176,7 @@ describe("sales sent by the phone", () => {
     const [notice] = await db("notifications").where({
       tenant_id: store.tenantId,
       reference_id: offline.body.id,
-    }).whereLike("title", "Check prices%");
+    }).whereLike("title", "Check sale%");
     expect(notice.message).toContain("Sugar");
   });
 
@@ -270,8 +267,6 @@ describe("receipt numbers", () => {
     await expect(db("sales").insert({ ...row, id: generateId() })).rejects.toThrow(
       /UNIQUE/,
     );
-    await applyMultiTenantSchema(db);
-    await applyMultiTenantSchema(db);
   });
 });
 

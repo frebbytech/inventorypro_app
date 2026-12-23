@@ -4,12 +4,6 @@ import { sanitizeMobileServerError } from "@/lib/mobile-api";
 
 export const dynamic = "force-dynamic";
 
-const CORS_HEADERS = {
-  "Access-Control-Allow-Origin": "*",
-  "Access-Control-Allow-Methods": "GET, OPTIONS",
-  "Access-Control-Allow-Headers": "Content-Type, Authorization",
-};
-
 function resolveRequestOrigin(req: Request): string {
   const forwardedProto =
     req.headers.get("x-forwarded-proto")?.split(",")[0]?.trim() || "";
@@ -38,10 +32,6 @@ function resolveRequestOrigin(req: Request): string {
   return "";
 }
 
-export async function OPTIONS() {
-  return new NextResponse(null, { status: 204, headers: CORS_HEADERS });
-}
-
 export async function GET(req: Request) {
   try {
     const config = await getPlatformMobileConfig();
@@ -53,8 +43,7 @@ export async function GET(req: Request) {
         serverUrl: resolvedUrl,
         configuredBySuperAdmin: config.configuredBySuperAdmin,
         updatedAt: config.updatedAt,
-      },
-      { headers: CORS_HEADERS },
+      }
     );
   } catch (err: unknown) {
     const sanitized = sanitizeMobileServerError(err, {
@@ -68,7 +57,7 @@ export async function GET(req: Request) {
         error: sanitized.message,
         code: sanitized.code,
       },
-      { status: sanitized.status, headers: CORS_HEADERS },
+      { status: sanitized.status },
     );
   }
 }

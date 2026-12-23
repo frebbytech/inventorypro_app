@@ -10,9 +10,13 @@ import {
 import {
   extractClientMutationId,
   HttpStatusError,
-  parseSaleDetails,
   withMobileAuth,
 } from "@/lib/mobile-api";
+import { parseSaleDetails } from "@/lib/sale-details";
+import { recordAudit } from "@/lib/audit";
+import { clearSignInFailures } from "@/lib/sign-in";
+import { getPasswordProblem } from "@/lib/password-policy";
+import { alertNewAdmin } from "@/lib/security-alerts";
 
 export const dynamic = "force-dynamic";
 
@@ -191,7 +195,9 @@ export async function PATCH(
           if (body.role === "admin" || body.role === "member") {
             updates.role = body.role;
           }
-          if (body.password && String(body.password).trim().length >= 6) {
+          if (body.password) {
+            const passwordProblem = getPasswordProblem(String(body.password), existing);
+            if (passwordProblem) throw new HttpStatusError(passwordProblem, 400);
             updates.password_hash = await hashPassword(String(body.password));
           }
 
@@ -202,6 +208,22 @@ export async function PATCH(
             await trx("users")
               .where({ id, tenant_id: tenantId })
               .update(updates);
+            const { password_hash: newPasswordHash, updated_at: _updatedAt, ...changes } =
+              updates;
+            await recordAudit(trx, {
+              tenantId,
+              userId: session.id,
+              entityType: "user",
+              entityId: id,
+              action: "update",
+              oldValues: Object.fromEntries(
+                Object.keys(changes).map((key) => [key, existing[key]]),
+              ),
+              newValues: {
+                ...changes,
+                ...(newPasswordHash ? { password_changed: true } : {}),
+              },
+            });
             eventsToPublish.push(
               await insertSyncEvent(trx, {
                 tenantId,
@@ -220,10 +242,19 @@ export async function PATCH(
             await revokeUserSessions(id, {
               exceptToken: id === session.id ? token : null,
             });
+            await clearSignInFailures(id);
           }
 
           for (const evt of eventsToPublish) {
             publishSyncEvent(evt);
+          }
+          if (updates.role === "admin" && existing.role !== "admin") {
+            await alertNewAdmin({
+              tenantId,
+              userId: id,
+              username: String(existing.username),
+              addedBy: session.username,
+            });
           }
 
           const [updated, salesRows] = await Promise.all([

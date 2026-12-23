@@ -53,6 +53,7 @@ import type {
 } from "@/types/domain";
 import { normalizeError, type NormalizedAppError } from "@/utils/errorHandler";
 import { formatDateTime } from "@/utils/formatters";
+import { MIN_PASSWORD_LENGTH } from "@/utils/passwordPolicy";
 
 type RoleFilter = "all" | "member" | "admin";
 type StatusFilter = "all" | "enabled" | "disabled";
@@ -529,10 +530,10 @@ export default function SecurityScreen() {
       });
       return;
     }
-    if (newPassword.length < 6) {
+    if (newPassword.length < MIN_PASSWORD_LENGTH) {
       setPasswordFeedback({
         type: "error",
-        text: "New password must be at least 6 characters.",
+        text: `New password must be at least ${MIN_PASSWORD_LENGTH} characters.`,
       });
       return;
     }

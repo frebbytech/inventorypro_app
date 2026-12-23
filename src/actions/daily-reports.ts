@@ -6,13 +6,14 @@ import db from "@/db/knex";
 import { DailySalesReport, Result } from "@/types/globals";
 import { generateId } from "@/utils/generator";
 import { currencyFormatter } from "@/config/formatter";
-import { getCurrentUser, getUser } from "./_actions";
-import { getSettings, getSettingsById } from "./settings";
-import { createNotification } from "./notifications";
-import { createActivityLog } from "./activity-logs";
+import { getCurrentUser } from "./_actions";
+import { getSettings } from "./settings";
+import { createNotification } from "@/lib/notifications";
+import { createActivityLog } from "@/lib/activity-log";
 import { revalidatePath } from "next/cache";
 import { sendSingleSms } from "@/lib/sms";
 import { sendSingleEmail } from "@/lib/email";
+import { toCedis } from "@/lib/money";
 import { DEFAULT_TENANT_ID } from "@/lib/tenant";
 const BUSINESS_TIMEZONE = process.env.BUSINESS_TIMEZONE || "Africa/Accra";
 
@@ -30,7 +31,7 @@ function getTodayDateString(d?: Date): string {
 /**
  * Generate (or calculate) Daily Sales Report metrics for a target date and tenant
  */
-export async function generateDailySalesReport(
+async function generateDailySalesReport(
   targetDateStr?: string,
   tenantIdOverride?: string,
   createdByOverride?: string,
@@ -69,13 +70,13 @@ export async function generateDailySalesReport(
     > = {};
 
     for (const sale of salesForDate) {
-      if (sale.status === "cancelled") {
-        cancelledTransactions++;
+      if (sale.status !== "completed") {
+        if (sale.status !== "pending") cancelledTransactions++;
         continue;
       }
 
       completedTransactions++;
-      const amount = Number(sale.total_amount) || 0;
+      const amount = Number(sale.total_amount_pesewas) || 0;
       totalSalesAmount += amount;
 
       const mode = (sale.payment_mode || "cash").toLowerCase();
@@ -100,7 +101,7 @@ export async function generateDailySalesReport(
     // 2. Fetch sale items to calculate cost price, profit, and top products
     const itemsForDate = await db("v_sale_items_detail")
       .select("*")
-      .where("tenant_id", tenantId)
+      .where({ tenant_id: tenantId, status: "completed" })
       .andWhereRaw("DATE(sale_date) = ?", [dateStr]);
 
     let totalCost = 0;
@@ -112,13 +113,10 @@ export async function generateDailySalesReport(
 
     for (const item of itemsForDate) {
       const qty = Number(item.quantity) || 0;
-      const unitPrice = Number(item.unit_price) || 0;
-      const costPrice =
-        Number(item.cost_price) || Number(item.buying_price) || 0;
-      const lineTotal = Number(item.total_price) || qty * unitPrice;
+      const lineTotal = qty * (Number(item.unit_price_pesewas) || 0);
 
       totalItemsSold += qty;
-      totalCost += qty * costPrice;
+      totalCost += qty * (Number(item.cost_price_pesewas) || 0);
 
       const pName = item.product_name || item.name || "Product";
       if (!productSalesMap[pName]) {
@@ -132,9 +130,16 @@ export async function generateDailySalesReport(
 
     const topProducts = Object.values(productSalesMap)
       .sort((a, b) => b.revenue - a.revenue)
-      .slice(0, 5);
+      .slice(0, 5)
+      .map((product) => ({ ...product, revenue: toCedis(product.revenue) }));
 
-    const cashierSummary = Object.values(cashierMap);
+    const cashierSummary = Object.values(cashierMap).map((cashier) => ({
+      ...cashier,
+      sales: toCedis(cashier.sales),
+    }));
+    const paymentBreakdown = Object.fromEntries(
+      Object.entries(paymentModes).map(([mode, amount]) => [mode, toCedis(amount)]),
+    );
 
     // 3. Upsert into daily_sales_reports table scoped by tenant_id
     const existingReport = await db("daily_sales_reports")
@@ -148,14 +153,17 @@ export async function generateDailySalesReport(
       tenant_id: tenantId,
       report_date: dateStr,
       generated_at: db.fn.now(),
-      total_sales_amount: Number(totalSalesAmount.toFixed(2)),
+      total_sales_amount: toCedis(totalSalesAmount),
+      total_sales_amount_pesewas: totalSalesAmount,
       total_transactions: totalTransactions,
       completed_transactions: completedTransactions,
       cancelled_transactions: cancelledTransactions,
       total_items_sold: totalItemsSold,
-      total_cost: Number(totalCost.toFixed(2)),
-      gross_profit: Number(grossProfit.toFixed(2)),
-      payment_breakdown: JSON.stringify(paymentModes),
+      total_cost: toCedis(totalCost),
+      total_cost_pesewas: totalCost,
+      gross_profit: toCedis(grossProfit),
+      gross_profit_pesewas: grossProfit,
+      payment_breakdown: JSON.stringify(paymentBreakdown),
       top_products: JSON.stringify(topProducts),
       cashier_summary: JSON.stringify(cashierSummary),
       status:
@@ -475,26 +483,25 @@ export async function sendDailySalesReportAuto(options?: {
   dateStr?: string;
   force?: boolean;
   userId: string;
-  tenantId?: string;
 }): Promise<Result<{ report: DailySalesReport; dispatchSummary: any }>> {
   try {
     const dateStr = options?.dateStr || getTodayDateString();
     const force = options?.force ?? false;
     const userId = options?.userId;
 
-    const user = await getUser(userId || "");
-    const currentUser = user.data;
+    // The scheduled job runs in the name of the store's admin.
+    const currentUser = await getCurrentUser();
     if (
       !currentUser ||
+      currentUser.id !== userId ||
       !["admin", "super_admin", "manager"].includes(currentUser.role)
     ) {
       return Result.fail("Unauthorized: admin access required");
     }
-    const tenantId =
-      options?.tenantId || currentUser.tenant_id || DEFAULT_TENANT_ID;
+    const tenantId = currentUser.tenant_id || DEFAULT_TENANT_ID;
 
     const [settingsRes, adminUsers, existingReport] = await Promise.all([
-      getSettingsById(userId || ""),
+      getSettings(),
       db("users")
         .select(
           "id",

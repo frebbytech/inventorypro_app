@@ -15,6 +15,7 @@ import T from "lodash/fp/T";
 import { getCurrentUser } from "./_actions";
 import { DEFAULT_TENANT_ID } from "@/lib/tenant";
 import { checkRole } from "@/utils/roles";
+import { toCedis } from "@/lib/money";
 
 export interface AdminKpiMetrics {
   totalRevenueAllTime: number;
@@ -186,7 +187,7 @@ export async function getDashboardStats(): Promise<
       .andWhereRaw("DATE(sale_date) = ?", today)
       .first(
         db.raw(
-          "COUNT(*) as orders, SUM(total_amount) as revenue, AVG(total_amount) as aov",
+          "COUNT(*) as orders, SUM(total_amount_pesewas) / 100.0 as revenue, AVG(total_amount_pesewas) / 100.0 as aov",
         ),
       );
 
@@ -247,7 +248,7 @@ export async function getSalesOverTime(
     //    can use an index on the column directly in WHERE/GROUP BY/ORDER BY
     const results = await db("v_sale_summary")
       .select(db.raw("date(sale_date) as date_str"))
-      .sum({ revenue: "total_amount" })
+      .select(db.raw("SUM(total_amount_pesewas) / 100.0 AS revenue"))
       .count({ orders: "sale_id" })
       .where({ status: "completed", tenant_id: tenantId })
       .whereBetween("sale_date", [
@@ -313,7 +314,7 @@ export async function getTopProducts(
       .select(
         "p.id",
         "p.name",
-        db.raw("SUM(si.quantity * si.unit_price) as revenue"),
+        db.raw("SUM(si.quantity * si.unit_price_pesewas) / 100.0 as revenue"),
         db.raw("SUM(si.quantity) as quantity"),
       )
       .where("s.status", "completed")
@@ -354,7 +355,7 @@ export async function getRevenueByCategory(): Promise<
       .join("sales as s", "si.sales_id", "s.id")
       .select(
         "c.name as category",
-        db.raw("SUM(si.quantity * si.unit_price) as revenue"),
+        db.raw("SUM(si.quantity * si.unit_price_pesewas) / 100.0 as revenue"),
       )
       .where("s.status", "completed")
       .andWhere("s.tenant_id", tenantId)
@@ -494,7 +495,7 @@ export async function getActivityHeatmapData(
     let salesRows: any[] = [];
     try {
       salesRows = await db("v_sale_summary")
-        .select("sale_id", "sale_date", "total_amount", "status")
+        .select("sale_id", "sale_date", "total_amount_pesewas", "status")
         .where("tenant_id", tenantId)
         .andWhere("status", "completed")
         .andWhereBetween("sale_date", [startIso, endIso]);
@@ -505,7 +506,7 @@ export async function getActivityHeatmapData(
           .select(
             "id as sale_id",
             "date as sale_date",
-            "total_amount",
+            "total_amount_pesewas",
             "status",
           )
           .where("tenant_id", tenantId)
@@ -605,7 +606,7 @@ export async function getActivityHeatmapData(
 
       const hour = dateObj.getHours();
       const dayIndex = dateObj.getDay();
-      const amount = Number(sale.total_amount) || 0;
+      const amount = Number(sale.total_amount_pesewas) || 0;
 
       totalSalesEvents++;
       totalSalesRevenue += amount;
@@ -677,7 +678,7 @@ export async function getActivityHeatmapData(
         salesCount: entry.salesCount,
         inventoryUpdates: entry.inventoryUpdates,
         totalActivity,
-        salesRevenue: entry.salesRevenue,
+        salesRevenue: toCedis(entry.salesRevenue),
       });
     }
 
@@ -700,7 +701,7 @@ export async function getActivityHeatmapData(
           salesCount: entry.salesCount,
           inventoryUpdates: entry.inventoryUpdates,
           totalActivity: total,
-          salesRevenue: entry.salesRevenue,
+          salesRevenue: toCedis(entry.salesRevenue),
         });
       }
     }
@@ -728,7 +729,7 @@ export async function getActivityHeatmapData(
         totalSalesEvents,
         totalInventoryEvents,
         totalCombinedActivity: totalSalesEvents + totalInventoryEvents,
-        totalSalesRevenue,
+        totalSalesRevenue: toCedis(totalSalesRevenue),
       },
     });
   } catch (error: any) {
@@ -814,16 +815,16 @@ export async function getComprehensiveAdminDashboardData(): Promise<
         db.raw(
           `
           COUNT(*)          as all_time_orders,
-          SUM(total_amount) as all_time_revenue,
-          AVG(total_amount) as all_time_aov,
+          SUM(total_amount_pesewas) / 100.0 as all_time_revenue,
+          AVG(total_amount_pesewas) / 100.0 as all_time_aov,
           SUM(CASE WHEN datetime(date) BETWEEN datetime(?) AND datetime(?) THEN 1 ELSE 0 END)             as today_orders,
-          SUM(CASE WHEN datetime(date) BETWEEN datetime(?) AND datetime(?) THEN total_amount ELSE 0 END)  as today_revenue,
+          SUM(CASE WHEN datetime(date) BETWEEN datetime(?) AND datetime(?) THEN total_amount_pesewas ELSE 0 END) / 100.0  as today_revenue,
           SUM(CASE WHEN datetime(date) BETWEEN datetime(?) AND datetime(?) THEN 1 ELSE 0 END)             as yesterday_orders,
-          SUM(CASE WHEN datetime(date) BETWEEN datetime(?) AND datetime(?) THEN total_amount ELSE 0 END)  as yesterday_revenue,
+          SUM(CASE WHEN datetime(date) BETWEEN datetime(?) AND datetime(?) THEN total_amount_pesewas ELSE 0 END) / 100.0  as yesterday_revenue,
           SUM(CASE WHEN datetime(date) BETWEEN datetime(?) AND datetime(?) THEN 1 ELSE 0 END)             as this_month_orders,
-          SUM(CASE WHEN datetime(date) BETWEEN datetime(?) AND datetime(?) THEN total_amount ELSE 0 END)  as this_month_revenue,
+          SUM(CASE WHEN datetime(date) BETWEEN datetime(?) AND datetime(?) THEN total_amount_pesewas ELSE 0 END) / 100.0  as this_month_revenue,
           SUM(CASE WHEN datetime(date) BETWEEN datetime(?) AND datetime(?) THEN 1 ELSE 0 END)             as last_month_orders,
-          SUM(CASE WHEN datetime(date) BETWEEN datetime(?) AND datetime(?) THEN total_amount ELSE 0 END)  as last_month_revenue
+          SUM(CASE WHEN datetime(date) BETWEEN datetime(?) AND datetime(?) THEN total_amount_pesewas ELSE 0 END) / 100.0  as last_month_revenue
           `,
           [
             dbBound(todayStart),
@@ -859,7 +860,7 @@ export async function getComprehensiveAdminDashboardData(): Promise<
       .select(
         db.raw(`
           COUNT(*)                                  as totalProducts,
-          SUM(stock_quantity * unit_price)           as totalValuation,
+          SUM(stock_quantity * unit_price_pesewas) / 100.0           as totalValuation,
           SUM(stock_quantity)                        as totalUnits,
           SUM(CASE WHEN stock_quantity <= 0 THEN 1 ELSE 0 END)                         as outOfStock,
           SUM(CASE WHEN stock_quantity > 0 AND stock_quantity < 5 THEN 1 ELSE 0 END)   as lowStock
@@ -909,7 +910,7 @@ export async function getComprehensiveAdminDashboardData(): Promise<
         "p.name",
         "p.unit_price",
         db.raw("COALESCE(c.name, 'Uncategorized') as category_name"),
-        db.raw("SUM(si.quantity * si.unit_price) as revenue"),
+        db.raw("SUM(si.quantity * si.unit_price_pesewas) / 100.0 as revenue"),
         db.raw("SUM(si.quantity) as quantity"),
       )
       .where("s.tenant_id", tenantId)
@@ -928,7 +929,7 @@ export async function getComprehensiveAdminDashboardData(): Promise<
         "p.name",
         "p.unit_price",
         db.raw("COALESCE(c.name, 'Uncategorized') as category_name"),
-        db.raw("SUM(si.quantity * si.unit_price) as revenue"),
+        db.raw("SUM(si.quantity * si.unit_price_pesewas) / 100.0 as revenue"),
         db.raw("SUM(si.quantity) as quantity"),
       )
       .where("s.tenant_id", tenantId)
@@ -944,7 +945,7 @@ export async function getComprehensiveAdminDashboardData(): Promise<
       .join("sales as s", "si.sales_id", "s.id")
       .select(
         db.raw("COALESCE(c.name, 'General') as category"),
-        db.raw("SUM(si.quantity * si.unit_price) as revenue"),
+        db.raw("SUM(si.quantity * si.unit_price_pesewas) / 100.0 as revenue"),
         db.raw("SUM(si.quantity) as item_count"),
       )
       .where("s.tenant_id", tenantId)
@@ -959,7 +960,7 @@ export async function getComprehensiveAdminDashboardData(): Promise<
         db.raw("CAST(strftime('%m', date) AS INTEGER) AS month"),
         db.raw("strftime('%Y', date) AS year"),
       )
-      .sum("total_amount AS total_sales")
+      .select(db.raw("SUM(total_amount_pesewas) / 100.0 AS total_sales"))
       .whereRaw("strftime('%Y', date) = strftime('%Y', 'now', 'localtime')")
       .andWhere("status", "completed")
       .groupByRaw("strftime('%Y', date), strftime('%m', date)")

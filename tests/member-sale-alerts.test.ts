@@ -6,7 +6,7 @@ import { POST as syncMergePost } from "@/app/api/mobile/v1/sync/merge/route";
 import db from "@/db/knex";
 import {
   createUserSession,
-  ensureAuthSchema,
+  seedInitialAdmin,
   hashPassword,
   registerWorkspaceAccount,
 } from "@/lib/auth";
@@ -14,7 +14,6 @@ import * as emailMod from "@/lib/email";
 import { notifyAdminsOfMemberSale } from "@/lib/member-sale-alerts";
 import { getTenantStoreProfile } from "@/lib/mobile-api";
 import { setExpoPushTransportForTests } from "@/lib/pushNotifications";
-import { ensureSecuritySchema } from "@/lib/security";
 import * as smsMod from "@/lib/sms";
 import { generateId } from "@/utils/generator";
 
@@ -28,8 +27,7 @@ describe("Member Sale Alerts Settings & Multi-Channel Admin Dispatch", () => {
   let productId = "";
 
   beforeAll(async () => {
-    await ensureAuthSchema();
-    await ensureSecuritySchema();
+    await seedInitialAdmin();
 
     const suffix = generateId("msa").slice(-8);
     const reg = await registerWorkspaceAccount({

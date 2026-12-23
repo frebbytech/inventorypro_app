@@ -79,11 +79,11 @@ export function OfflineStoreSetup({
         />
       </View>
       <View style={{ gap: spacing.xs }}>
-        <Text style={labelStyle}>Password (at least 8 characters)</Text>
+        <Text style={labelStyle}>Password (at least 10 characters)</Text>
         <Input
           value={password}
           onChangeText={setPassword}
-          accessibilityLabel="Password, at least 8 characters"
+          accessibilityLabel="Password, at least 10 characters"
           secureTextEntry
           autoCapitalize="none"
           autoComplete="new-password"

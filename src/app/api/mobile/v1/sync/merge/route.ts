@@ -14,6 +14,8 @@ import {
 } from "@/lib/mobile-api";
 import { isClientId, nextReceiptNumber } from "@/lib/record-sale";
 import { generateId } from "@/utils/generator";
+import { recordAudit } from "@/lib/audit";
+import { toCedis, toPesewas } from "@/lib/money";
 
 export const dynamic = "force-dynamic";
 
@@ -24,10 +26,6 @@ function readAmount(value: unknown): number {
 
 function readQuantity(item: { quantity?: unknown }): number {
   return Math.max(1, Math.trunc(readAmount(item.quantity ?? 1)));
-}
-
-function roundMoney(value: number): number {
-  return Math.round(value * 100) / 100;
 }
 
 /** The ID to save a phone's record under, or null when this store already has it. */
@@ -368,23 +366,22 @@ export async function POST(req: Request) {
             const isRefunded = s.status === "refunded";
             // The phone's own total is not trusted: it is worked out from the items.
             const subtotal = items.reduce(
-              (sum, it) => sum + readQuantity(it) * readAmount(it.unitPrice),
+              (sum, it) =>
+                sum + readQuantity(it) * toPesewas(readAmount(it.unitPrice)),
               0,
             );
-            const discountAmount = Math.min(
+            const discount = Math.min(
               subtotal,
-              readAmount(s.discountAmount),
+              toPesewas(readAmount(s.discountAmount)),
             );
-            const taxAmount = readAmount(s.taxAmount);
-            const totalAmount = roundMoney(
-              subtotal - discountAmount + taxAmount,
-            );
+            const tax = toPesewas(readAmount(s.taxAmount));
+            const total = subtotal - discount + tax;
             const detailsPayload = {
-              subtotal: roundMoney(subtotal),
+              subtotal: toCedis(subtotal),
               taxRate: readAmount(s.taxRate),
-              taxAmount,
-              discountAmount,
-              amountPaid: totalAmount,
+              taxAmount: toCedis(tax),
+              discountAmount: toCedis(discount),
+              amountPaid: toCedis(total),
               notes: s.notes || "",
               refunded: isRefunded,
               imported: true,
@@ -403,7 +400,9 @@ export async function POST(req: Request) {
               receipt_number: receiptNo,
               date: s.saleDate || nowIso,
               details: JSON.stringify(detailsPayload),
-              total_amount: totalAmount,
+              total_amount_pesewas: total,
+              total_amount: toCedis(total),
+              reversal: isRefunded ? "refunded" : null,
               payment_mode: ["cash", "momo", "bank", "cheque"].includes(
                 s.paymentMode,
               )
@@ -417,6 +416,21 @@ export async function POST(req: Request) {
               created_at: nowIso,
               updated_at: nowIso,
             });
+
+            if (isRefunded) {
+              await trx("refunds").insert({
+                id: generateId(),
+                tenant_id: tenantId,
+                sale_id: saleId,
+                kind: "refunded",
+                amount_pesewas: total,
+                reason: "Refunded in offline mode before the import",
+                restocked: 1,
+                user_id: session.id,
+                user_name: session.username,
+                created_at: nowIso,
+              });
+            }
 
             for (const it of items) {
               const prodId =
@@ -471,6 +485,15 @@ export async function POST(req: Request) {
               actorUserId: session.id,
             }),
           );
+
+          await recordAudit(trx, {
+            tenantId,
+            userId: session.id,
+            entityType: "store",
+            entityId: tenantId,
+            action: "create",
+            newValues: { event: "offline_store_imported", ...counts },
+          });
 
           await trx.commit();
         } catch (err) {

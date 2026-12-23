@@ -4,7 +4,6 @@ import type { Knex } from "knex";
 import db from "@/db/knex";
 import { generateId } from "@/utils/generator";
 import { HttpStatusError } from "@/lib/mobile-error";
-import { ensureMultiTenantSchema } from "@/lib/tenant";
 
 export type SyncEntityType =
   | "product"
@@ -146,7 +145,6 @@ export async function emitSyncEvent(input: {
   actorUserId?: string | null;
 }): Promise<SyncEventRecord | null> {
   try {
-    await ensureMultiTenantSchema();
     const record = await insertSyncEvent(db, input);
     publishSyncEvent(record);
     return record;
@@ -167,7 +165,6 @@ export async function readSyncEventsSince(
   latestCursor: number;
   oldestAvailableCursor: number;
 }> {
-  await ensureMultiTenantSchema();
 
   const bounds = await db("sync_events")
     .where("tenant_id", tenantId)
@@ -213,7 +210,6 @@ export async function readSyncEventsSince(
 }
 
 export async function getLatestTenantCursor(tenantId: string): Promise<number> {
-  await ensureMultiTenantSchema();
   const row = await db("sync_events")
     .where("tenant_id", tenantId)
     .max("cursor as maxCursor")
@@ -282,7 +278,6 @@ export async function runWithIdempotency<T>(opts: {
     return { replay: false, statusCode: res.statusCode ?? 200, body: res.body };
   }
 
-  await ensureMultiTenantSchema();
 
   const stored = await findStoredAnswer<T>(tenantId, key, endpoint);
   if (stored) return stored;

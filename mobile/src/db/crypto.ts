@@ -1,3 +1,4 @@
+import { scryptAsync } from "@noble/hashes/scrypt.js";
 import * as Crypto from "expo-crypto";
 
 function bytesToHex(bytes: Uint8Array): string {
@@ -17,11 +18,19 @@ function constantTimeEqual(a: string, b: string): boolean {
   return diff === 0;
 }
 
-/**
- * Computes a salted SHA-256 hash using Expo Crypto so authentication works
- * identically across Android, iOS, and Web without Node's `node:crypto`.
- */
-async function stretchSha256(password: string, salt: string): Promise<string> {
+function hexToBytes(hex: string): Uint8Array {
+  return Uint8Array.from(hex.match(/../g) ?? [], (pair) => Number.parseInt(pair, 16));
+}
+
+/** About 16 MB of memory for each guess, which cheap phones can still spare. */
+const SCRYPT = { N: 2 ** 14, r: 8, p: 1, dkLen: 32 };
+
+async function deriveScrypt(password: string, salt: string): Promise<string> {
+  return bytesToHex(await scryptAsync(password, hexToBytes(salt), SCRYPT));
+}
+
+/** How versions before 1.1.0 stored passwords. Only used to check those once more. */
+async function deriveOldHash(password: string, salt: string): Promise<string> {
   let digest = `${salt}:${password}`;
   for (let i = 0; i < 64; i += 1) {
     digest = await Crypto.digestStringAsync(
@@ -33,26 +42,28 @@ async function stretchSha256(password: string, salt: string): Promise<string> {
 }
 
 export async function hashPassword(password: string): Promise<string> {
-  const saltBytes = Crypto.getRandomBytes(16);
-  const salt = bytesToHex(saltBytes);
-  const derived = await stretchSha256(password, salt);
-  return `sha256$${salt}$${derived}`;
+  const salt = bytesToHex(Crypto.getRandomBytes(16));
+  return `scrypt$${salt}$${await deriveScrypt(password, salt)}`;
+}
+
+/** True for a password that was stored the old way and should be saved again. */
+export function needsRehash(storedHash: string): boolean {
+  return storedHash.startsWith("sha256$");
 }
 
 export async function verifyPassword(
   password: string,
   storedHash: string,
 ): Promise<boolean> {
-  const parts = storedHash.split("$");
-  if (parts.length !== 3 || parts[0] !== "sha256") {
-    return false;
+  const [method, salt, expected, ...rest] = storedHash.split("$");
+  if (!salt || !expected || rest.length > 0) return false;
+  if (method === "scrypt") {
+    return constantTimeEqual(await deriveScrypt(password, salt), expected);
   }
-  const [, salt, expectedDigest] = parts;
-  if (!salt || !expectedDigest) {
-    return false;
+  if (method === "sha256") {
+    return constantTimeEqual(await deriveOldHash(password, salt), expected);
   }
-  const actualDigest = await stretchSha256(password, salt);
-  return constantTimeEqual(actualDigest, expectedDigest);
+  return false;
 }
 
 export function generateId(prefix: string): string {

@@ -58,6 +58,7 @@ import {
   printReceipt,
   shareReceiptText,
 } from "@/utils/receiptExport";
+import { getStaffPermissions } from "@/utils/permissions";
 
 const REFUND_REASONS = [
   "Customer return",
@@ -79,7 +80,8 @@ export default function ReceiptDetailScreen() {
   }>();
   const { theme } = useTheme();
   const api = useApiClient();
-  const { store } = useAuth();
+  const { store, user } = useAuth();
+  const { canRefund } = getStaffPermissions(user?.role, store);
   const toast = useToast();
   const router = useRouter();
   const { colors, spacing, radii, typography, fontFamilies } = theme;
@@ -197,7 +199,7 @@ export default function ReceiptDetailScreen() {
     setRefundError(null);
     try {
       const updated = await api.refundSale(receipt.id, {
-        reason: refundReason.trim() || undefined,
+        reason: refundReason.trim(),
         restockItems,
       });
       void hapticSuccess();
@@ -811,7 +813,7 @@ export default function ReceiptDetailScreen() {
         ) : null}
 
         {/* Refund Sale Section */}
-        {!isRefunded ? (
+        {!isRefunded && canRefund ? (
           <Card>
             <CardContent
               style={{
@@ -915,7 +917,7 @@ export default function ReceiptDetailScreen() {
                   { color: colors.foreground, fontFamily: fontFamilies.semibold },
                 ]}
               >
-                Refund reason (optional)
+                Refund reason
               </Text>
               <View style={styles.reasonChips}>
                 {REFUND_REASONS.map((reason) => {
@@ -1046,6 +1048,7 @@ export default function ReceiptDetailScreen() {
                 variant="destructive"
                 style={{ flex: 1.2 }}
                 loading={refunding}
+                disabled={refundReason.trim() === ""}
                 onPress={() => void handleConfirmRefund()}
               />
             </View>

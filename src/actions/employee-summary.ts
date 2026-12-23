@@ -583,9 +583,9 @@ async function buildEmployeeSalesSummary(
     sum(case when status = 'completed' then 1 else 0 end)             as completed_count,
     sum(case when status = 'cancelled' then 1 else 0 end)             as cancelled_count,
     sum(case when status = 'refunded'  then 1 else 0 end)             as refunded_count,
-    sum(case when status = 'completed' then total_amount else 0 end)  as revenue,
-    sum(case when status = 'cancelled' then total_amount else 0 end)  as cancelled_amount,
-    sum(case when status = 'refunded'  then total_amount else 0 end)  as refunded_amount
+    sum(case when status = 'completed' then total_amount_pesewas else 0 end) / 100.0  as revenue,
+    sum(case when status = 'cancelled' then total_amount_pesewas else 0 end) / 100.0  as cancelled_amount,
+    sum(case when status = 'refunded'  then total_amount_pesewas else 0 end) / 100.0  as refunded_amount
   `;
   // (items_sold removed from AGG — now sourced from scopedItems() below.)
 
@@ -609,7 +609,7 @@ async function buildEmployeeSalesSummary(
       .select(
         db.raw(`
           sum(case when status = 'completed' then 1 else 0 end)            as completed_count,
-          sum(case when status = 'completed' then total_amount else 0 end) as revenue
+          sum(case when status = 'completed' then total_amount_pesewas else 0 end) / 100.0 as revenue
         `),
       )
       .first(),
@@ -626,7 +626,7 @@ async function buildEmployeeSalesSummary(
     scoped()
       .where("status", "completed")
       .select("payment_mode")
-      .select(db.raw("count(*) as count, sum(total_amount) as amount"))
+      .select(db.raw("count(*) as count, sum(total_amount_pesewas) / 100.0 as amount"))
       .groupBy("payment_mode"),
 
     scoped()
