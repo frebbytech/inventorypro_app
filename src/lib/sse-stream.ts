@@ -15,14 +15,14 @@ export function createTenantSyncSseResponse(opts: {
   req: Request;
   tenantId: string;
   sinceCursor: number;
-  userId?: string | null;
-  role?: string | null;
+  userId: string;
+  role: string;
 }): Response {
   const encoder = new TextEncoder();
   let cleanupFn: (() => void) | null = null;
   const viewer = {
-    userId: opts.userId ?? null,
-    role: opts.role ?? null,
+    userId: opts.userId,
+    role: opts.role,
   };
 
   const stream = new ReadableStream<Uint8Array>({

@@ -367,7 +367,7 @@ describe("Incremental Delta Sync, Role Scoping & Offline Merge", () => {
         {
           receiptNo: `MOB-TEST-${mergeKey.slice(-6)}`,
           customerName: "Offline Walk-in",
-          totalAmount: 12,
+          totalAmount: 9999,
           paymentMode: "cash",
           status: "completed",
           items: [
@@ -401,6 +401,13 @@ describe("Incremental Delta Sync, Role Scoping & Offline Merge", () => {
     expect(body1.ok).toBe(true);
     expect(body1.merged.products).toBe(1);
     expect(body1.merged.sales).toBe(1);
+
+    // The total comes from the items, not from the figure the phone sent
+    const importedSale = await db("sales")
+      .where({ tenant_id: tenantAId, receipt_number: payload.sales[0].receiptNo })
+      .first("total_amount", "details");
+    expect(Number(importedSale.total_amount)).toBe(12);
+    expect(JSON.parse(importedSale.details).imported).toBe(true);
 
     // Replay same merge mutation ID — should not duplicate products or sales
     const mergeRes2 = await syncMergePost(

@@ -11,10 +11,22 @@ import {
   resolveDefaultSupplierIdForTenant,
   withMobileAuth,
 } from "@/lib/mobile-api";
-import { notifyAdminsOfMemberSale } from "@/lib/member-sale-alerts";
 import { generateId } from "@/utils/generator";
 
 export const dynamic = "force-dynamic";
+
+function readAmount(value: unknown): number {
+  const amount = Number(value ?? 0);
+  return Number.isFinite(amount) ? Math.max(0, amount) : 0;
+}
+
+function readQuantity(item: { quantity?: unknown }): number {
+  return Math.max(1, Math.trunc(readAmount(item.quantity ?? 1)));
+}
+
+function roundMoney(value: number): number {
+  return Math.round(value * 100) / 100;
+}
 
 export async function POST(req: Request) {
   return withMobileAuth(req, async ({ session, tenantId, clientMutationId }) => {
@@ -44,14 +56,6 @@ export async function POST(req: Request) {
         const salesInput: any[] = Array.isArray(body.sales) ? body.sales : [];
 
         const eventsToPublish: SyncEventRecord[] = [];
-        const mergedMemberSales: Array<{
-          saleId: string;
-          receiptNumber: string;
-          totalAmount: number;
-          itemCount: number;
-          paymentMode: string;
-          customerName: string;
-        }> = [];
         const nowIso = new Date().toISOString();
 
         const counts = {
@@ -331,14 +335,28 @@ export async function POST(req: Request) {
 
             const saleId = generateId();
             const isRefunded = s.status === "refunded";
+            // The phone's own total is not trusted: it is worked out from the items.
+            const subtotal = items.reduce(
+              (sum, it) => sum + readQuantity(it) * readAmount(it.unitPrice),
+              0,
+            );
+            const discountAmount = Math.min(
+              subtotal,
+              readAmount(s.discountAmount),
+            );
+            const taxAmount = readAmount(s.taxAmount);
+            const totalAmount = roundMoney(
+              subtotal - discountAmount + taxAmount,
+            );
             const detailsPayload = {
-              subtotal: Number(s.subtotal ?? s.totalAmount ?? 0),
-              taxRate: Number(s.taxRate ?? 0),
-              taxAmount: Number(s.taxAmount ?? 0),
-              discountAmount: Number(s.discountAmount ?? 0),
-              amountPaid: Number(s.amountPaid ?? s.totalAmount ?? 0),
+              subtotal: roundMoney(subtotal),
+              taxRate: readAmount(s.taxRate),
+              taxAmount,
+              discountAmount,
+              amountPaid: totalAmount,
               notes: s.notes || "",
               refunded: isRefunded,
+              imported: true,
             };
 
             await trx("sales").insert({
@@ -349,7 +367,7 @@ export async function POST(req: Request) {
               receipt_number: receiptNo || `MOB-${Date.now()}`,
               date: s.saleDate || nowIso,
               details: JSON.stringify(detailsPayload),
-              total_amount: Math.max(0, Number(s.totalAmount ?? 0)),
+              total_amount: totalAmount,
               payment_mode: ["cash", "momo", "bank", "cheque"].includes(
                 s.paymentMode,
               )
@@ -377,27 +395,10 @@ export async function POST(req: Request) {
                 tenant_id: tenantId,
                 sales_id: saleId,
                 product_id: prodId,
-                quantity: Math.max(1, Math.trunc(Number(it.quantity ?? 1))),
-                unit_price: Math.max(0, Number(it.unitPrice ?? 0)),
+                quantity: readQuantity(it),
+                unit_price: readAmount(it.unitPrice),
                 created_at: s.saleDate || nowIso,
                 updated_at: nowIso,
-              });
-            }
-            if (!isRefunded) {
-              mergedMemberSales.push({
-                saleId,
-                receiptNumber: receiptNo || `MOB-${Date.now()}`,
-                totalAmount: Math.max(0, Number(s.totalAmount ?? 0)),
-                itemCount: items.reduce(
-                  (sum, it) => sum + Math.max(1, Math.trunc(Number(it.quantity ?? 1))),
-                  0,
-                ),
-                paymentMode: ["cash", "momo", "bank", "cheque"].includes(
-                  s.paymentMode,
-                )
-                  ? s.paymentMode
-                  : "cash",
-                customerName: custName,
               });
             }
             counts.sales += 1;
@@ -434,29 +435,6 @@ export async function POST(req: Request) {
           publishSyncEvent(evt);
         }
 
-        const memberFullname =
-          [session.firstname, session.lastname]
-            .filter(Boolean)
-            .join(" ")
-            .trim() || session.username;
-        for (const ms of mergedMemberSales) {
-          await notifyAdminsOfMemberSale({
-            tenantId,
-            saleId: ms.saleId,
-            receiptNumber: ms.receiptNumber,
-            totalAmount: ms.totalAmount,
-            itemCount: ms.itemCount,
-            paymentMode: ms.paymentMode,
-            customerName: ms.customerName,
-            member: {
-              id: session.id,
-              role: session.role,
-              fullname: memberFullname,
-              username: session.username,
-            },
-          });
-        }
-
         const latestCursor =
           eventsToPublish[eventsToPublish.length - 1]?.cursor ?? 0;
 
@@ -472,5 +450,5 @@ export async function POST(req: Request) {
     });
 
     return NextResponse.json(result.body, { status: result.statusCode });
-  });
+  }, { requireAdmin: true });
 }

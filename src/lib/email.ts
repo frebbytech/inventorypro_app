@@ -1,6 +1,9 @@
 import "server-only";
 import nodemailer, { Transporter } from "nodemailer";
-import { getDecryptedApiCredentials } from "@/actions/api-settings";
+import {
+  assertPublicSmtpServer,
+  getDecryptedApiCredentials,
+} from "@/lib/api-credentials";
 
 // ── Types ──
 export interface EmailAttachment {
@@ -58,6 +61,8 @@ async function getTransporter(tenantId?: string): Promise<Transporter> {
   if (!creds?.smtp?.user || !creds?.smtp?.pass) {
     throw new Error("SMTP credentials not configured");
   }
+
+  assertPublicSmtpServer(creds.smtp.host, creds.smtp.port);
 
   // Invalidate cache if credentials changed
   const fingerprint = `${tenantId || "current"}:${creds.smtp.host}:${creds.smtp.port}:${creds.smtp.user}:${creds.smtp.secure}`;

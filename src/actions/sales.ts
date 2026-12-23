@@ -1,12 +1,14 @@
 /* eslint-disable @typescript-eslint/no-explicit-any */
 "use server";
 
+import type { Knex } from "knex";
 import db from "@/db/knex";
 import {
   CartItem,
   EmployeeSale,
   InsertSales,
   PaymentInfo,
+  PaymentMode,
   Result,
   SaleItem,
   SaleSummaryView,
@@ -96,9 +98,50 @@ export async function getProductSaleBySaleID(
 // 2. Create Sale (server-authoritative with atomic stock deltas)
 // ──────────────────────────────────────────────────────────────
 
+const PAYMENT_MODES: PaymentMode[] = ["cash", "momo", "bank", "cheque"];
+
+const toCents = (amount: number) => Math.round(amount * 100);
+
+/**
+ * Take names and prices from the store's own records. The browser's price is only
+ * compared, so that the cashier hears about a change before the sale is saved.
+ */
+async function priceCartItems(
+  trx: Knex.Transaction,
+  tenantId: string,
+  cartItems: CartItem[],
+): Promise<CartItem[]> {
+  const products = await trx("products")
+    .where("tenant_id", tenantId)
+    .whereIn(
+      "id",
+      cartItems.map((item) => String(item.id)),
+    )
+    .select("id", "name", "unit_price");
+  const productById = new Map(products.map((p) => [String(p.id), p]));
+
+  return cartItems.map((item) => {
+    const product = productById.get(String(item.id));
+    if (!product) {
+      throw new Error(`Product "${item.name}" was not found in this store.`);
+    }
+    const quantity = Number(item.quantity);
+    if (!Number.isInteger(quantity) || quantity <= 0) {
+      throw new Error(`Enter a whole quantity for ${product.name}.`);
+    }
+    const unitPrice = Number(product.unit_price);
+    if (toCents(Number(item.unit_price)) !== toCents(unitPrice)) {
+      throw new Error(
+        `The price of ${product.name} is now ${currencyFormatter(unitPrice)}. Remove it from the cart and add it again.`,
+      );
+    }
+    return { ...item, name: product.name, quantity, unit_price: unitPrice };
+  });
+}
+
 export async function createProductSales(
   sales: InsertSales,
-  salesItems: CartItem[],
+  cartItems: CartItem[],
 ): Promise<Result<PaymentInfo>> {
   try {
     const currentUser = await getCurrentUser();
@@ -108,8 +151,12 @@ export async function createProductSales(
     if (!sales.customer?.name) {
       return Result.fail("Customer name is required");
     }
-    if (!salesItems || salesItems.length === 0) {
+    if (!cartItems || cartItems.length === 0) {
       return Result.fail("At least one product is required");
+    }
+    const paymentMode = sales.payment_mode || "cash";
+    if (!PAYMENT_MODES.includes(paymentMode)) {
+      return Result.fail("Choose a valid payment method");
     }
 
     const lowStock = await db("settings")
@@ -131,8 +178,17 @@ export async function createProductSales(
     let salesId = "";
     let receiptNo = "";
     let customerId = "";
+    let salesItems: CartItem[] = [];
+    let totalAmount = 0;
 
     try {
+      salesItems = await priceCartItems(trx, tenantId, cartItems);
+      totalAmount =
+        salesItems.reduce(
+          (cents, item) => cents + toCents(item.unit_price) * item.quantity,
+          0,
+        ) / 100;
+
       // 1. Upsert customer within tenant
       const existingCustomer = await trx("customers")
         .where({ tenant_id: tenantId, name: sales.customer.name })
@@ -172,8 +228,8 @@ export async function createProductSales(
         receipt_number: receiptNo,
         date: nowIso,
         details: JSON.stringify(sales.details ?? "") || "",
-        total_amount: sales.total_amount,
-        payment_mode: sales.payment_mode || "cash",
+        total_amount: totalAmount,
+        payment_mode: paymentMode,
         status: "completed",
         created_at: nowIso,
         updated_at: nowIso,
@@ -183,10 +239,7 @@ export async function createProductSales(
       const saleItemsData: any[] = [];
 
       for (const item of salesItems) {
-        const qty = Number(item.quantity);
-        if (!Number.isFinite(qty) || qty <= 0) {
-          throw new Error(`Invalid quantity for product "${item.name}".`);
-        }
+        const qty = item.quantity;
 
         const updatedRows = await trx("products")
           .where({ id: item.id, tenant_id: tenantId })
@@ -276,7 +329,7 @@ export async function createProductSales(
           action: "upsert",
           payload: {
             receipt_number: receiptNo,
-            total_amount: sales.total_amount,
+            total_amount: totalAmount,
           },
           actorUserId: currentUser.id,
         }),
@@ -314,8 +367,8 @@ export async function createProductSales(
       action: "create",
       new_values: {
         customer_id: customerId,
-        total_amount: sales.total_amount,
-        payment_mode: sales.payment_mode,
+        total_amount: totalAmount,
+        payment_mode: paymentMode,
         item_count: salesItems.length,
       },
     });
@@ -324,12 +377,12 @@ export async function createProductSales(
       activity_type: "sale_created",
       title: `Sale to ${sales.customer.name}`,
       description: `Sold ${salesItems.length} products worth ${currencyFormatter(
-        sales.total_amount,
+        totalAmount,
       )}`,
       metadata: {
         sale_id: salesId,
         customer_id: customerId,
-        total_amount: sales.total_amount,
+        total_amount: totalAmount,
       },
     });
 
@@ -338,7 +391,7 @@ export async function createProductSales(
         user_id: currentUser.id,
         type: "sale",
         title: `New Sale #${salesId.slice(0, 8)}`,
-        message: `You sold ${salesItems.length} items to ${sales.customer.name} for ${currencyFormatter(sales.total_amount)}.`,
+        message: `You sold ${salesItems.length} items to ${sales.customer.name} for ${currencyFormatter(totalAmount)}.`,
         reference_type: "sale",
         reference_id: salesId,
       });
@@ -350,12 +403,12 @@ export async function createProductSales(
       tenantId,
       saleId: salesId,
       receiptNumber: receiptNo,
-      totalAmount: Number(sales.total_amount ?? 0),
+      totalAmount,
       itemCount: salesItems.reduce(
-        (sum, item) => sum + Math.max(1, Number(item.quantity ?? 1)),
+        (sum, item) => sum + item.quantity,
         0,
       ),
-      paymentMode: sales.payment_mode || "cash",
+      paymentMode,
       customerName: sales.customer.name,
       member: {
         id: currentUser.id,
@@ -370,11 +423,11 @@ export async function createProductSales(
       customer: sales.customer,
       receipt_number: receiptNo,
       date: new Date(),
-      totalAmount: sales.total_amount,
-      amountPaid: sales.total_amount,
+      totalAmount,
+      amountPaid: totalAmount,
       balance: 0,
       products: salesItems,
-      paymentMode: sales.payment_mode || "cash",
+      paymentMode,
       lowStockAlerts: lowStockAlerts.length > 0 ? lowStockAlerts : undefined,
       qrcode: "",
       attendantName: currentUser?.fullname || currentUser?.username,
@@ -401,6 +454,7 @@ export async function removeProductSales(
     const currentUser = await getCurrentUser();
     const userId = currentUser?.id;
     if (!userId) return Result.fail("Unauthorized");
+    if (currentUser.role !== "admin") return Result.fail("Not authorized");
     const tenantId = currentUser.tenant_id || DEFAULT_TENANT_ID;
 
     const sale = await db("sales").where({ id, tenant_id: tenantId }).first();

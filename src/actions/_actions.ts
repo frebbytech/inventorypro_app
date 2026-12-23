@@ -55,7 +55,7 @@ const REMOVABLE_TENANT_TABLES = new Set([
 // Helpers
 // ──────────────────────────────────────────────────────────────
 
-export async function getUserFromDb(id: string) {
+async function getUserFromDb(id: string) {
   await ensureAuthSchema();
   return db("users as u")
     .leftJoin("tenants as t", "u.tenant_id", "t.id")

@@ -4,10 +4,28 @@
 import db from "@/db/knex";
 import { revalidatePath } from "next/cache";
 import { Result, ApiSettings, UpdateApiSettingsInput } from "@/types/globals";
+import {
+  assertPublicSmtpServer,
+  assertSmsProviderUrl,
+  DEFAULT_SMS_URL,
+  DEFAULT_SMTP_HOST,
+  DEFAULT_SMTP_PORT,
+  getDecryptedApiCredentials,
+} from "@/lib/api-credentials";
 import { encrypt, decrypt, maskSecret } from "@/lib/encryption";
 import { getCurrentUser } from "./_actions";
 import { generateId } from "@/utils/generator";
 import { DEFAULT_TENANT_ID } from "@/lib/tenant";
+
+/** Only store administrators may see, change or use these credentials. */
+async function getAdminWorkspace(): Promise<{
+  userId: string;
+  tenantId: string;
+} | null> {
+  const user = await getCurrentUser();
+  if (!user?.id || user.role !== "admin") return null;
+  return { userId: user.id, tenantId: user.tenant_id || DEFAULT_TENANT_ID };
+}
 
 async function findOrCreateTenantApiSettingsRow(userId: string, tenantId: string) {
   let row = await db("api_settings")
@@ -21,9 +39,9 @@ async function findOrCreateTenantApiSettingsRow(userId: string, tenantId: string
       id: newId,
       tenant_id: tenantId,
       user_id: userId,
-      arkessel_base_url: "https://sms.arkesel.com/api/v2/sms/send",
-      smtp_host: "smtp.gmail.com",
-      smtp_port: 587,
+      arkessel_base_url: DEFAULT_SMS_URL,
+      smtp_host: DEFAULT_SMTP_HOST,
+      smtp_port: DEFAULT_SMTP_PORT,
       smtp_secure: false,
     });
     row = await db("api_settings").where("id", newId).first();
@@ -37,11 +55,10 @@ async function findOrCreateTenantApiSettingsRow(userId: string, tenantId: string
  */
 export async function getApiSettings(): Promise<Result<ApiSettings>> {
   try {
-    const user = await getCurrentUser();
-    if (!user?.id) return Result.fail("Unauthorized");
-
-    const tenantId = user.tenant_id || DEFAULT_TENANT_ID;
-    const row = await findOrCreateTenantApiSettingsRow(user.id, tenantId);
+    const admin = await getAdminWorkspace();
+    if (!admin) return Result.fail("Not authorized");
+    const { userId, tenantId } = admin;
+    const row = await findOrCreateTenantApiSettingsRow(userId, tenantId);
 
     const decryptedArkKey = row.arkessel_api_key
       ? decrypt(row.arkessel_api_key)
@@ -87,11 +104,31 @@ export async function updateApiSettings(
   input: UpdateApiSettingsInput,
 ): Promise<Result<{ success: true }>> {
   try {
-    const user = await getCurrentUser();
-    if (!user?.id) return Result.fail("Unauthorized");
+    const admin = await getAdminWorkspace();
+    if (!admin) return Result.fail("Not authorized");
+    const { userId, tenantId } = admin;
+    const row = await findOrCreateTenantApiSettingsRow(userId, tenantId);
 
-    const tenantId = user.tenant_id || DEFAULT_TENANT_ID;
-    const row = await findOrCreateTenantApiSettingsRow(user.id, tenantId);
+    if (input.arkessel_base_url !== undefined) {
+      assertSmsProviderUrl(input.arkessel_base_url);
+    }
+    if (input.smtp_host !== undefined || input.smtp_port !== undefined) {
+      const savedHost = row.smtp_host || DEFAULT_SMTP_HOST;
+      const host = input.smtp_host ?? savedHost;
+      assertPublicSmtpServer(
+        host,
+        Number(input.smtp_port ?? row.smtp_port ?? DEFAULT_SMTP_PORT),
+      );
+      // Otherwise the saved password could be sent to a server of the caller's choice.
+      const hasNewPassword =
+        input.smtp_password !== undefined &&
+        !input.smtp_password.startsWith("••••");
+      if (host !== savedHost && row.smtp_password && !hasNewPassword) {
+        return Result.fail(
+          "Enter the email password again when you change the mail server.",
+        );
+      }
+    }
 
     const update: any = { updated_at: new Date().toISOString() };
 
@@ -143,40 +180,32 @@ export async function testSmsConnection(
   toPhone: string,
 ): Promise<Result<{ success: true }>> {
   try {
-    const user = await getCurrentUser();
-    if (!user?.id) return Result.fail("Unauthorized");
+    const admin = await getAdminWorkspace();
+    if (!admin) return Result.fail("Not authorized");
 
-    const tenantId = user.tenant_id || DEFAULT_TENANT_ID;
-    const row = await db("api_settings").where("tenant_id", tenantId).first();
-    if (!row?.arkessel_api_key)
-      return Result.fail("Arkessel API key not configured");
-
-    const apiKey = decrypt(row.arkessel_api_key);
-    if (!apiKey) {
-      return Result.fail(
-        "Arkessel API key needs to be re-entered and saved before testing.",
-      );
+    const sms = (await getDecryptedApiCredentials(admin.tenantId))?.arkessel;
+    if (!sms?.apiKey) {
+      return Result.fail("Enter and save the Arkesel API key before testing.");
     }
-    const sender = row.arkessel_sender_id || "InvPro";
-    const baseUrl =
-      row.arkessel_base_url || "https://sms.arkesel.com/api/v2/sms/send";
+    assertSmsProviderUrl(sms.baseUrl);
 
-    const response = await fetch(baseUrl, {
+    const response = await fetch(sms.baseUrl, {
       method: "POST",
       headers: {
-        "api-key": apiKey,
+        "api-key": sms.apiKey,
         "Content-Type": "application/json",
       },
       body: JSON.stringify({
-        sender,
+        sender: sms.senderId || "InvPro",
         message: "This is a test SMS from your inventory app.",
         recipients: [toPhone],
       }),
     });
 
     if (!response.ok) {
-      const text = await response.text();
-      return Result.fail(`SMS provider error: ${response.status} ${text}`);
+      return Result.fail(
+        `The SMS provider refused the request (code ${response.status}). Check the API key and sender ID.`,
+      );
     }
 
     const data = await response.json();
@@ -195,30 +224,23 @@ export async function testEmailConnection(): Promise<
   Result<{ success: true }>
 > {
   try {
-    const user = await getCurrentUser();
-    if (!user?.id) return Result.fail("Unauthorized");
+    const admin = await getAdminWorkspace();
+    if (!admin) return Result.fail("Not authorized");
 
-    const tenantId = user.tenant_id || DEFAULT_TENANT_ID;
-    const row = await db("api_settings").where("tenant_id", tenantId).first();
-    if (!row?.smtp_user || !row?.smtp_password)
-      return Result.fail("SMTP credentials not configured");
-
-    const smtpPass = decrypt(row.smtp_password);
-    if (!smtpPass) {
+    const smtp = (await getDecryptedApiCredentials(admin.tenantId))?.smtp;
+    if (!smtp?.user || !smtp.pass) {
       return Result.fail(
-        "SMTP password needs to be re-entered and saved before testing.",
+        "Enter and save the email address and password before testing.",
       );
     }
+    assertPublicSmtpServer(smtp.host, smtp.port);
 
     const nodemailer = await import("nodemailer");
     const transporter = nodemailer.createTransport({
-      host: row.smtp_host || "smtp.gmail.com",
-      port: row.smtp_port || 587,
-      secure: !!row.smtp_secure,
-      auth: {
-        user: row.smtp_user,
-        pass: smtpPass,
-      },
+      host: smtp.host,
+      port: smtp.port,
+      secure: smtp.secure,
+      auth: { user: smtp.user, pass: smtp.pass },
     });
 
     await transporter.verify();
@@ -227,36 +249,4 @@ export async function testEmailConnection(): Promise<
     console.error("SMTP test error:", error);
     return Result.fail(error?.message || "Failed to verify SMTP connection");
   }
-}
-
-/**
- * Internal helper: get decrypted workspace API credentials.
- */
-export async function getDecryptedApiCredentials(tenantIdOverride?: string) {
-  let tenantId = tenantIdOverride;
-  if (!tenantId) {
-    const user = await getCurrentUser();
-    if (!user?.id) return null;
-    tenantId = user.tenant_id || DEFAULT_TENANT_ID;
-  }
-
-  const row = await db("api_settings").where("tenant_id", tenantId).first();
-  if (!row) return null;
-
-  return {
-    arkessel: {
-      apiKey: row.arkessel_api_key ? decrypt(row.arkessel_api_key) : "",
-      senderId: row.arkessel_sender_id || "",
-      baseUrl: row.arkessel_base_url,
-    },
-    smtp: {
-      host: row.smtp_host,
-      port: row.smtp_port,
-      secure: row.smtp_secure,
-      user: row.smtp_user,
-      pass: row.smtp_password ? decrypt(row.smtp_password) : "",
-      fromName: row.smtp_from_name,
-      fromEmail: row.smtp_from_email,
-    },
-  };
 }

@@ -1,5 +1,8 @@
 import "server-only";
-import { getDecryptedApiCredentials } from "@/actions/api-settings";
+import {
+  assertSmsProviderUrl,
+  getDecryptedApiCredentials,
+} from "@/lib/api-credentials";
 
 // ── Types ──
 export interface SmsPayload {
@@ -34,6 +37,7 @@ export async function sendSms(payload: SmsPayload): Promise<SmsResult> {
 
     const sender = payload.senderId || creds.arkessel.senderId || "InvPro";
     const baseUrl = creds.arkessel.baseUrl;
+    assertSmsProviderUrl(baseUrl);
 
     const response = await fetch(baseUrl, {
       method: "POST",

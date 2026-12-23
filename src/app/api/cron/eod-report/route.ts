@@ -2,7 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import crypto from "node:crypto";
 
 import db from "@/db/knex";
-import { getUsersWithEODEnabled } from "@/actions/settings";
+import { getUsersWithEODEnabled } from "@/lib/eod-users";
 import { sendDailySalesReportAuto } from "@/actions/daily-reports";
 import { Result } from "@/types/globals";
 import { runWithAuthContext } from "@/lib/request-context";

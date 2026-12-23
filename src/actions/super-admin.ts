@@ -33,9 +33,9 @@ import {
   type SuperAdminSession,
 } from "@/lib/super-admin";
 import { isPlaceholderSecret } from "@/lib/env-secrets";
+import { isPrivateOrLoopbackHost } from "@/lib/network-hosts";
 import {
   getProductionOpsSnapshot,
-  isPrivateOrLoopbackHost,
   revokeBoundPushDevice,
   type ProductionOpsSnapshot,
 } from "@/lib/ops";

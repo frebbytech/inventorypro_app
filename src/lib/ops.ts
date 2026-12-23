@@ -13,6 +13,7 @@ import {
   getPlatformMobileConfig,
 } from "@/lib/super-admin";
 import { isPlaceholderSecret } from "@/lib/env-secrets";
+import { isPrivateOrLoopbackHost } from "@/lib/network-hosts";
 import type { PlatformMobileServerConfig } from "@/types/super-admin";
 
 export interface DatabaseProbeResult {
@@ -581,41 +582,4 @@ export async function revokeBoundPushDevice(deviceId: string): Promise<boolean> 
       updated_at: new Date().toISOString(),
     });
   return count > 0;
-}
-
-export function isPrivateOrLoopbackHost(hostname: string): boolean {
-  const clean = hostname.toLowerCase().replace(/^\[|\]$/g, "");
-  if (
-    clean === "localhost" ||
-    clean === "127.0.0.1" ||
-    clean === "::1" ||
-    clean === "0.0.0.0" ||
-    clean.endsWith(".local") ||
-    clean.endsWith(".internal")
-  ) {
-    return true;
-  }
-
-  const ipv4Match = clean.match(/^(\d{1,3})\.(\d{1,3})\.(\d{1,3})\.(\d{1,3})$/);
-  if (ipv4Match) {
-    const [, aStr, bStr] = ipv4Match;
-    const a = Number(aStr);
-    const b = Number(bStr);
-    if (
-      a === 10 ||
-      a === 127 ||
-      a === 0 ||
-      (a === 169 && b === 254) ||
-      (a === 172 && b >= 16 && b <= 31) ||
-      (a === 192 && b === 168)
-    ) {
-      return true;
-    }
-  }
-
-  if (clean.startsWith("fc") || clean.startsWith("fd") || clean.startsWith("fe80")) {
-    return true;
-  }
-
-  return false;
 }

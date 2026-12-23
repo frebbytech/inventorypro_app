@@ -8,10 +8,10 @@ import { GET as getAppHealth } from "@/app/api/health/route";
 import { GET as getMobileHealth } from "@/app/api/mobile/v1/health/route";
 import {
   getProductionOpsSnapshot,
-  isPrivateOrLoopbackHost,
   revokeBoundPushDevice,
   sanitizeDatabaseTargetLabel,
 } from "@/lib/ops";
+import { isPrivateOrLoopbackHost } from "@/lib/network-hosts";
 import { ensureAuthSchema } from "@/lib/auth";
 import { getJwtSigningSecretBytes } from "@/lib/env-secrets";
 import { decrypt, encrypt } from "@/lib/encryption";
@@ -109,7 +109,10 @@ describe("Production Ops & Cloud Account Binding", () => {
     expect(isPrivateOrLoopbackHost("169.254.169.254")).toBe(true);
     expect(isPrivateOrLoopbackHost("10.0.0.5")).toBe(true);
     expect(isPrivateOrLoopbackHost("192.168.1.25")).toBe(true);
+    expect(isPrivateOrLoopbackHost("[::ffff:127.0.0.1]")).toBe(true);
+    expect(isPrivateOrLoopbackHost("fd00::1")).toBe(true);
     expect(isPrivateOrLoopbackHost("api.inventorypro.example.com")).toBe(false);
+    expect(isPrivateOrLoopbackHost("fcmail.example.com")).toBe(false);
   });
 
   it("enforces least-privilege GitHub workflow lockdown and verifies EAS environment config", () => {

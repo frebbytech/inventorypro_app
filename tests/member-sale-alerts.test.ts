@@ -260,7 +260,7 @@ describe("Member Sale Alerts Settings & Multi-Channel Admin Dispatch", () => {
     expect(Number(afterNotifs?.cnt)).toBe(Number(beforeNotifs?.cnt));
   });
 
-  it("triggers selected admin alerts when a member makes a POS sale or offline sync merge, without blocking failures", async () => {
+  it("triggers selected admin alerts when a member makes a POS sale, without blocking failures", async () => {
     await notificationsSettingsPatch(
       new Request("http://localhost/api/mobile/v1/settings/notifications", {
         method: "PATCH",
@@ -325,7 +325,7 @@ describe("Member Sale Alerts Settings & Multi-Channel Admin Dispatch", () => {
       .first();
     expect(memberSelfAlert).toBeFalsy();
 
-    // 2. Offline sync merge sale by member
+    // 2. Members cannot import a phone's own records into the store
     const mergeSaleId = generateId("sale");
     const mergeReceiptNo = `RCP-OFF-${mergeSaleId.slice(-5)}`;
     const mergeRes = await syncMergePost(
@@ -368,23 +368,12 @@ describe("Member Sale Alerts Settings & Multi-Channel Admin Dispatch", () => {
         }),
       }),
     );
-    expect(mergeRes.status).toBe(200);
-
-    const mergedSaleRow = await db("sales")
-      .where({ tenant_id: tenantId, receipt_number: mergeReceiptNo })
-      .first("id");
-    expect(mergedSaleRow?.id).toBeTruthy();
-
-    const mergeAdminNotif = await db("notifications")
-      .where({
-        tenant_id: tenantId,
-        user_id: adminId,
-        reference_type: "sale",
-        reference_id: mergedSaleRow!.id,
-      })
-      .first();
-    expect(mergeAdminNotif).toBeTruthy();
-    expect(emailSpy).toHaveBeenCalledTimes(2);
-    expect(smsSpy).toHaveBeenCalledTimes(2);
+    expect(mergeRes.status).toBe(403);
+    expect(
+      await db("sales")
+        .where({ tenant_id: tenantId, receipt_number: mergeReceiptNo })
+        .first("id"),
+    ).toBeUndefined();
+    expect(emailSpy).toHaveBeenCalledTimes(1);
   });
 });
