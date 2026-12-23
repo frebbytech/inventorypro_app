@@ -39,6 +39,7 @@ import {
   type NormalizedAppError,
 } from "@/utils/errorHandler";
 import { formatCurrency, formatDateTime } from "@/utils/formatters";
+import { MIN_PASSWORD_LENGTH } from "@/utils/passwordPolicy";
 
 export default function EmployeesScreen() {
   const { theme } = useTheme();
@@ -148,8 +149,8 @@ export default function EmployeesScreen() {
       setFormError("Email address is required.");
       return;
     }
-    if (passwordInput.length < 6) {
-      setFormError("Password must be at least 6 characters.");
+    if (passwordInput.length < MIN_PASSWORD_LENGTH) {
+      setFormError(`Password must be at least ${MIN_PASSWORD_LENGTH} characters.`);
       return;
     }
 

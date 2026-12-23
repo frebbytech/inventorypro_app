@@ -64,6 +64,7 @@ import type {
   TenantGrowthPoint,
   TenantSummaryItem,
 } from "@/types/super-admin";
+import { MIN_PASSWORD_LENGTH } from "@/lib/password-policy";
 
 interface TenantsConsoleProps {
   initialMetrics: SuperAdminOverviewMetrics;
@@ -399,8 +400,8 @@ export default function TenantsConsole({
       setCreateError("Business name, owner username and owner email are required.");
       return;
     }
-    if (f.ownerPassword.length < 6) {
-      setCreateError("The owner's password must be at least 6 characters.");
+    if (f.ownerPassword.length < MIN_PASSWORD_LENGTH) {
+      setCreateError(`The owner's password must be at least ${MIN_PASSWORD_LENGTH} characters.`);
       return;
     }
 
@@ -928,7 +929,7 @@ export default function TenantsConsole({
 
                 {/* new-password / off: stops the browser filling in *your* saved login
                     for the account you're creating for someone else. */}
-                <Field label="Initial password" htmlFor="owner-password" hint="At least 6 characters. Share it with the owner securely.">
+                <Field label="Initial password" htmlFor="owner-password" hint={`At least ${MIN_PASSWORD_LENGTH} characters. Share it with the owner securely.`}>
                   <div className="flex gap-2">
                     <Input
                       id="owner-password"

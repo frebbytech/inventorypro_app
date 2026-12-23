@@ -106,6 +106,9 @@ export const settings = sqliteTable("settings", {
   businessHoursNotes: text("business_hours_notes").notNull().default(""),
   printAfterSale: integer("print_after_sale").notNull().default(1),
   paperSize: text("paper_size").notNull().default("thermal_80mm"),
+  membersCanRefund: integer("members_can_refund").notNull().default(0),
+  membersCanAdjustStock: integer("members_can_adjust_stock").notNull().default(0),
+  memberDiscountLimitPercent: integer("member_discount_limit_percent").notNull().default(10),
   createdAt: text("created_at")
     .notNull()
     .default(sql`(datetime('now'))`),

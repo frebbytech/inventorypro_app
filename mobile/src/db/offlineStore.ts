@@ -10,6 +10,7 @@ import {
   users,
   userSessions,
 } from "./schema";
+import { MIN_PASSWORD_LENGTH } from "@/utils/passwordPolicy";
 
 /** Stands in for the password of an account that cannot sign in on the phone itself. */
 export const CLOUD_ACCOUNT_PASSWORD = "synced-cloud-account";
@@ -89,8 +90,8 @@ export async function createOfflineStore(
       "Username must be at least 3 characters: letters, numbers, dots, underscores, or hyphens.",
     );
   }
-  if (input.password.length < 8) {
-    throw new Error("Password must be at least 8 characters.");
+  if (input.password.length < MIN_PASSWORD_LENGTH) {
+    throw new Error(`Password must be at least ${MIN_PASSWORD_LENGTH} characters.`);
   }
   const passwordHash = await hashPassword(input.password);
 
@@ -142,8 +143,8 @@ export async function replaceSharedPassword(
   currentPassword: string,
   newPassword: string,
 ): Promise<void> {
-  if (newPassword.length < 8) {
-    throw new Error("New password must be at least 8 characters.");
+  if (newPassword.length < MIN_PASSWORD_LENGTH) {
+    throw new Error(`New password must be at least ${MIN_PASSWORD_LENGTH} characters.`);
   }
   if (newPassword === currentPassword) {
     throw new Error("New password must be different from your current password.");

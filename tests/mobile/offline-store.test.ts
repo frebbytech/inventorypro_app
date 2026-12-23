@@ -38,7 +38,7 @@ describe("offline mode on a new phone", () => {
 
     await expect(
       offline.createOfflineStore(db, { ...owner, password: "short" }),
-    ).rejects.toThrow(/8 characters/);
+    ).rejects.toThrow(/10 characters/);
     await offline.createOfflineStore(db, owner);
     const session = await queries.authenticateWithCredentials(db, {
       identifier: "ama",

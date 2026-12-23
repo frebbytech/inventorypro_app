@@ -28,9 +28,10 @@ import LoadingSpinner from "@/components/custom/spinner/LoadingSpinner";
 import { createUser } from "@/actions/_actions";
 import { toast } from "sonner";
 import { useRouter } from "next/navigation";
+import { MIN_PASSWORD_LENGTH } from "@/lib/password-policy";
 
 // Password validation regex
-const passwordRegex = /^(?=.*[a-z])(?=.*[A-Z])(?=.*\d)(?=.*[\W_]).{8,}$/;
+const passwordRegex = /^(?=.*[a-z])(?=.*[A-Z])(?=.*\d)(?=.*[\W_]).{10,}$/;
 
 const userSchema = z.object({
   firstname: z.string().min(2, {
@@ -57,7 +58,9 @@ const userSchema = z.object({
 
   password: z
     .string()
-    .min(8, { message: "Password must be at least 8 characters long" })
+    .min(MIN_PASSWORD_LENGTH, {
+      message: `Password must be at least ${MIN_PASSWORD_LENGTH} characters long`,
+    })
     .refine((password) => passwordRegex.test(password), {
       message:
         "Password must contain at least one uppercase letter, one lowercase letter, one number, and one special character",

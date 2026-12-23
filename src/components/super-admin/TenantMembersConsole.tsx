@@ -53,6 +53,7 @@ import {
   DialogHeader,
   DialogTitle,
 } from "@/components/ui/dialog";
+import { MIN_PASSWORD_LENGTH } from "@/lib/password-policy";
 
 interface TenantMembersConsoleProps {
   initialData: TenantDetailData;
@@ -240,8 +241,8 @@ export default function TenantMembersConsole({
       );
       return;
     }
-    if (aPassword.length < 6) {
-      setAddError("Password must be at least 6 characters.");
+    if (aPassword.length < MIN_PASSWORD_LENGTH) {
+      setAddError(`Password must be at least ${MIN_PASSWORD_LENGTH} characters.`);
       return;
     }
 
@@ -404,8 +405,8 @@ export default function TenantMembersConsole({
     setPwdError(null);
     setBannerInfo(null);
 
-    if (newPassword.length < 6) {
-      setPwdError("New password must be at least 6 characters.");
+    if (newPassword.length < MIN_PASSWORD_LENGTH) {
+      setPwdError(`New password must be at least ${MIN_PASSWORD_LENGTH} characters.`);
       return;
     }
     if (newPassword !== confirmPassword) {
@@ -999,7 +1000,7 @@ export default function TenantMembersConsole({
                   type={showAddPwd ? "text" : "password"}
                   value={aPassword}
                   onChange={(e) => setAPassword(e.target.value)}
-                  placeholder="Minimum 6 characters"
+                  placeholder={`Minimum ${MIN_PASSWORD_LENGTH} characters`}
                   className="pr-10"
                   disabled={addLoading}
                   required
@@ -1258,7 +1259,7 @@ export default function TenantMembersConsole({
                   type={showResetPwd ? "text" : "password"}
                   value={newPassword}
                   onChange={(e) => setNewPassword(e.target.value)}
-                  placeholder="Minimum 6 characters"
+                  placeholder={`Minimum ${MIN_PASSWORD_LENGTH} characters`}
                   className="pr-10"
                   disabled={pwdLoading}
                   required

@@ -5,6 +5,7 @@ import {
   generateReceiptNumber,
   generateSessionToken,
   hashPassword,
+  needsRehash,
   verifyPassword,
 } from "./crypto";
 import {
@@ -104,6 +105,8 @@ import {
   type UpdateTwoFactorInput,
   type UserSessionItem,
 } from "@/types/domain";
+import { getStaffPermissions, isDiscountAboveLimit } from "@/utils/permissions";
+import { MIN_PASSWORD_LENGTH } from "@/utils/passwordPolicy";
 
 const SESSION_TTL_MS = 7 * 24 * 60 * 60 * 1000;
 
@@ -304,7 +307,29 @@ export function getStoreProfile(db: ExpoSqliteDrizzleDb): StoreProfile {
     businessHoursNotes: row.businessHoursNotes || "",
     printAfterSale: row.printAfterSale !== 0,
     paperSize: normalizePaperSizeLocal(row.paperSize),
+    membersCanRefund: row.membersCanRefund === 1,
+    membersCanAdjustStock: row.membersCanAdjustStock === 1,
+    memberDiscountLimitPercent: row.memberDiscountLimitPercent,
   };
+}
+
+/** What the person using the phone may do, also without a connection. */
+function getLocalPermissions(db: ExpoSqliteDrizzleDb, userId: string) {
+  const user = db
+    .select({ role: users.role })
+    .from(users)
+    .where(eq(users.id, userId))
+    .get();
+  return getStaffPermissions(
+    user?.role === "admin" ? "admin" : "member",
+    getStoreProfile(db),
+  );
+}
+
+function requireStockPermission(db: ExpoSqliteDrizzleDb, userId: string): void {
+  if (!getLocalPermissions(db, userId).canAdjustStock) {
+    throw new Error("Ask an admin to change the stock count.");
+  }
 }
 
 export function updateStoreStockThreshold(
@@ -678,6 +703,10 @@ export async function authenticateWithCredentials(
   const valid = await verifyPassword(input.password, user.passwordHash);
   if (!valid) {
     throw new Error("Invalid username/email or password.");
+  }
+  if (needsRehash(user.passwordHash)) {
+    const passwordHash = await hashPassword(input.password);
+    db.update(users).set({ passwordHash }).where(eq(users.id, user.id)).run();
   }
   if (isPasswordResetRequired(db, user.id)) {
     if (!input.newPassword) throw new PasswordResetRequiredError();
@@ -1170,6 +1199,7 @@ export function adjustProductStock(
   db: ExpoSqliteDrizzleDb,
   input: AdjustStockInput & { productId: string; userId: string },
 ): ProductItem {
+  requireStockPermission(db, input.userId);
   return db.transaction((tx) => {
     const existing = tx
       .select({
@@ -1459,6 +1489,9 @@ export function refundSale(
   db: ExpoSqliteDrizzleDb,
   input: RefundSaleInput & { saleId: string; userId: string },
 ): SaleReceiptDetail {
+  if (!getLocalPermissions(db, input.userId).canRefund) {
+    throw new Error("Ask an admin to refund this sale.");
+  }
   const restockItems = input.restockItems !== false;
   const cleanReason = input.reason?.trim() || "";
 
@@ -1761,6 +1794,8 @@ export function createSale(
     throw new Error("Add at least one item before completing the sale.");
   }
 
+  const { discountLimitPercent } = getLocalPermissions(db, input.userId);
+
   const saleId = db.transaction((tx) => {
     const storeRow = tx
       .select({ taxRate: settings.taxRate })
@@ -1822,6 +1857,11 @@ export function createSale(
       0,
       Math.min(subtotal, Number(input.discountAmount ?? 0) || 0),
     );
+    if (isDiscountAboveLimit(discountAmount, subtotal, discountLimitPercent)) {
+      throw new Error(
+        `Cashiers can give up to ${discountLimitPercent}% discount. Ask an admin to make this sale.`,
+      );
+    }
     const applyTax = input.applyTax ?? false;
     const taxable = Math.max(0, subtotal - discountAmount);
     const taxAmount = applyTax ? Number((taxable * storeTaxRate).toFixed(2)) : 0;
@@ -2671,6 +2711,7 @@ export function recordRestock(
   db: ExpoSqliteDrizzleDb,
   input: CreateRestockInput & { userId: string },
 ): RestockLogItem {
+  requireStockPermission(db, input.userId);
   const quantity = Math.trunc(Number(input.quantity));
   if (!Number.isFinite(quantity) || quantity <= 0) {
     throw new Error("Restock quantity must be a positive whole number.");
@@ -3673,8 +3714,8 @@ export async function createEmployee(
   if (!firstname) {
     throw new Error("First name is required.");
   }
-  if (!input.password || input.password.length < 6) {
-    throw new Error("Password must be at least 6 characters.");
+  if (!input.password || input.password.length < MIN_PASSWORD_LENGTH) {
+    throw new Error(`Password must be at least ${MIN_PASSWORD_LENGTH} characters.`);
   }
 
   const passwordHash = await hashPassword(input.password);
@@ -3750,8 +3791,8 @@ export async function updateEmployee(
   const newPasswordHash = input.password?.trim()
     ? await hashPassword(input.password.trim())
     : null;
-  if (input.password !== undefined && input.password.trim().length > 0 && input.password.trim().length < 6) {
-    throw new Error("New password must be at least 6 characters.");
+  if (input.password !== undefined && input.password.trim().length > 0 && input.password.trim().length < MIN_PASSWORD_LENGTH) {
+    throw new Error(`New password must be at least ${MIN_PASSWORD_LENGTH} characters.`);
   }
 
   const nowIso = new Date().toISOString();
@@ -4656,8 +4697,8 @@ export async function changeOwnPassword(
   if (!input.currentPassword) {
     throw new Error("Enter your current password.");
   }
-  if (!input.newPassword || input.newPassword.length < 6) {
-    throw new Error("New password must be at least 6 characters.");
+  if (!input.newPassword || input.newPassword.length < MIN_PASSWORD_LENGTH) {
+    throw new Error(`New password must be at least ${MIN_PASSWORD_LENGTH} characters.`);
   }
   if (input.currentPassword === input.newPassword) {
     throw new Error("New password must be different from your current password.");

@@ -1,11 +1,10 @@
 import { drizzle, type ExpoSQLiteDatabase } from "drizzle-orm/expo-sqlite";
 import * as SQLite from "expo-sqlite";
 import { CLEAR_STORE_DATA_SQL, retireSampleStore } from "./offlineStore";
+import { getLocalDatabaseName, openLocalDatabase } from "./encryptedDatabase";
 import * as schema from "./schema";
 
 export type ExpoSqliteDrizzleDb = ExpoSQLiteDatabase<typeof schema>;
-
-const DATABASE_NAME = "inventory_pro.db";
 
 let rawSqlite: SQLite.SQLiteDatabase | null = null;
 let drizzleDb: ExpoSqliteDrizzleDb | null = null;
@@ -13,7 +12,7 @@ let readyPromise: Promise<ExpoSqliteDrizzleDb> | null = null;
 
 function getRawSqlite(): SQLite.SQLiteDatabase {
   if (!rawSqlite) {
-    rawSqlite = SQLite.openDatabaseSync(DATABASE_NAME);
+    rawSqlite = openLocalDatabase();
   }
   return rawSqlite;
 }
@@ -125,6 +124,9 @@ function ensureTablesSync(sqlite: SQLite.SQLiteDatabase): void {
       business_hours_notes TEXT NOT NULL DEFAULT '',
       print_after_sale INTEGER NOT NULL DEFAULT 1,
       paper_size TEXT NOT NULL DEFAULT 'thermal_80mm',
+      members_can_refund INTEGER NOT NULL DEFAULT 0,
+      members_can_adjust_stock INTEGER NOT NULL DEFAULT 0,
+      member_discount_limit_percent INTEGER NOT NULL DEFAULT 10,
       created_at TEXT NOT NULL DEFAULT (datetime('now')),
       updated_at TEXT NOT NULL DEFAULT (datetime('now')),
       FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE
@@ -373,6 +375,9 @@ function ensureTablesSync(sqlite: SQLite.SQLiteDatabase): void {
   ensureColumnExists(sqlite, "settings", "business_hours_notes", "TEXT NOT NULL DEFAULT ''");
   ensureColumnExists(sqlite, "settings", "print_after_sale", "INTEGER NOT NULL DEFAULT 1");
   ensureColumnExists(sqlite, "settings", "paper_size", "TEXT NOT NULL DEFAULT 'thermal_80mm'");
+  ensureColumnExists(sqlite, "settings", "members_can_refund", "INTEGER NOT NULL DEFAULT 0");
+  ensureColumnExists(sqlite, "settings", "members_can_adjust_stock", "INTEGER NOT NULL DEFAULT 0");
+  ensureColumnExists(sqlite, "settings", "member_discount_limit_percent", "INTEGER NOT NULL DEFAULT 10");
 }
 
 export function isSqliteFullError(err: unknown): boolean {
@@ -449,7 +454,7 @@ export async function resetDatabaseForCloudSync(): Promise<ExpoSqliteDrizzleDb> 
   }
 
   try {
-    await SQLite.deleteDatabaseAsync(DATABASE_NAME);
+    await SQLite.deleteDatabaseAsync(getLocalDatabaseName());
   } catch {
     // Fallback if file deletion is blocked (e.g. web engine): clear tables in place
     try {

@@ -32,6 +32,7 @@ import type {
   SyncOutboxItem,
 } from "@/types/domain";
 import { DEFAULT_WEEKLY_SCHEDULE } from "@/types/domain";
+import { DEFAULT_DISCOUNT_LIMIT_PERCENT } from "@/utils/permissions";
 
 export interface LocalDataSummary {
   categoriesCount: number;
@@ -373,6 +374,10 @@ export function replaceLocalSnapshotWithCloud(
             : snapshot.store.paperSize === "thermal_58mm"
               ? "thermal_58mm"
               : "thermal_80mm",
+        membersCanRefund: snapshot.store.membersCanRefund ? 1 : 0,
+        membersCanAdjustStock: snapshot.store.membersCanAdjustStock ? 1 : 0,
+        memberDiscountLimitPercent:
+          snapshot.store.memberDiscountLimitPercent ?? DEFAULT_DISCOUNT_LIMIT_PERCENT,
         createdAt: nowIso,
         updatedAt: nowIso,
       })
@@ -1765,6 +1770,15 @@ function upsertSettingsTx(
           ? "thermal_58mm"
           : "thermal_80mm";
   }
+  if (typeof rec.membersCanRefund === "boolean") {
+    patch.membersCanRefund = rec.membersCanRefund ? 1 : 0;
+  }
+  if (typeof rec.membersCanAdjustStock === "boolean") {
+    patch.membersCanAdjustStock = rec.membersCanAdjustStock ? 1 : 0;
+  }
+  if (typeof rec.memberDiscountLimitPercent === "number") {
+    patch.memberDiscountLimitPercent = rec.memberDiscountLimitPercent;
+  }
 
   if (existingSetting) {
     tx.update(settings)
@@ -1806,6 +1820,10 @@ function upsertSettingsTx(
       businessHoursNotes: patch.businessHoursNotes ?? "",
       printAfterSale: patch.printAfterSale ?? 1,
       paperSize: patch.paperSize ?? "thermal_80mm",
+      membersCanRefund: patch.membersCanRefund ?? 0,
+      membersCanAdjustStock: patch.membersCanAdjustStock ?? 0,
+      memberDiscountLimitPercent:
+        patch.memberDiscountLimitPercent ?? DEFAULT_DISCOUNT_LIMIT_PERCENT,
       createdAt: nowIso,
       updatedAt: nowIso,
     })

@@ -59,6 +59,7 @@ import {
 import { formatCurrency } from "@/utils/formatters";
 import { hapticError, hapticLight, hapticSuccess, hapticWarning } from "@/utils/haptics";
 import { resolveProductImageUri } from "@/utils/productImage";
+import { getStaffPermissions, isDiscountAboveLimit } from "@/utils/permissions";
 
 interface CartLine {
   product: ProductItem;
@@ -135,7 +136,8 @@ export default function NewSaleScreen() {
   }>();
   const { theme } = useTheme();
   const api = useApiClient();
-  const { store } = useAuth();
+  const { store, user } = useAuth();
+  const { discountLimitPercent } = getStaffPermissions(user?.role, store);
   const toast = useToast();
   const router = useRouter();
   const insets = useSafeAreaInsets();
@@ -400,6 +402,11 @@ export default function NewSaleScreen() {
     0,
     Math.min(subtotal, Number.parseFloat(discountText) || 0),
   );
+  const discountTooHigh = isDiscountAboveLimit(
+    discountAmount,
+    subtotal,
+    discountLimitPercent,
+  );
   const taxRate = store?.taxRate ?? 0.01;
   const taxable = Math.max(0, subtotal - discountAmount);
   const taxAmount = applyTax ? Number((taxable * taxRate).toFixed(2)) : 0;
@@ -407,7 +414,7 @@ export default function NewSaleScreen() {
   const currency = store?.currency || "GHS";
 
   const handleCompleteSale = async () => {
-    if (cart.length === 0 || submitting) return;
+    if (cart.length === 0 || submitting || discountTooHigh) return;
     setSubmitting(true);
     setCheckoutError(null);
     try {
@@ -1100,6 +1107,14 @@ export default function NewSaleScreen() {
                           placeholder="Discount (0)"
                           keyboardType="decimal-pad"
                         />
+                        {discountTooHigh ? (
+                          <Text
+                            accessibilityRole="alert"
+                            style={[typography.caption, { color: colors.dangerText }]}
+                          >
+                            Up to {discountLimitPercent}%. Ask an admin for more.
+                          </Text>
+                        ) : null}
                       </View>
                       {paymentMode === "cash" ? (
                         <View style={{ flex: 1 }}>
@@ -1302,7 +1317,7 @@ export default function NewSaleScreen() {
                       title={`Record Sale · ${formatCurrency(totalAmount, currency)}`}
                       size="lg"
                       loading={submitting}
-                      disabled={cart.length === 0}
+                      disabled={cart.length === 0 || discountTooHigh}
                       onPress={() => void handleCompleteSale()}
                     />
                   </CardFooter>
