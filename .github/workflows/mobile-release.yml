@@ -209,4 +209,4 @@ jobs:
         env:
           EAS_PROFILE: ${{ inputs.profile }}
           OTA_MESSAGE: ${{ inputs.ota_message }}
-        run: eas update --channel "${EAS_PROFILE}" --message "${OTA_MESSAGE}" --non-interactive
+        run: eas update --channel "${EAS_PROFILE}" --environment "${EAS_PROFILE}" --message "${OTA_MESSAGE}" --non-interactive
