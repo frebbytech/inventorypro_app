@@ -3,7 +3,11 @@ import crypto from "crypto";
 import { SignJWT, jwtVerify } from "jose";
 import nodemailer from "nodemailer";
 import db from "@/db/knex";
-import { decrypt } from "@/lib/encryption";
+import {
+  assertPublicSmtpServer,
+  assertSmsProviderUrl,
+  getDecryptedApiCredentials,
+} from "@/lib/api-credentials";
 import { buildEmailHtml } from "@/lib/email";
 import type { TwoFactorMethod } from "@/types/globals";
 import { generateId } from "@/utils/generator";
@@ -11,6 +15,7 @@ import { ensureBaseTables } from "@/lib/base-schema";
 import { getJwtSigningSecretBytes } from "@/lib/env-secrets";
 
 const OTP_EXPIRY_MINUTES = 10;
+const CHALLENGE_TOKEN_AUDIENCE = "inventorypro:2fa";
 
 const globalForSecuritySchema = globalThis as typeof globalThis & {
   __inventoryProSecuritySchemaPromise?: Promise<void> | null;
@@ -128,6 +133,7 @@ export async function createTwoFactorChallengeToken(payload: {
     method: payload.method,
   })
     .setProtectedHeader({ alg: "HS256" })
+    .setAudience(CHALLENGE_TOKEN_AUDIENCE)
     .setIssuedAt()
     .setExpirationTime(`${OTP_EXPIRY_MINUTES}m`)
     .sign(getJwtSigningSecretBytes());
@@ -140,7 +146,10 @@ export async function verifyTwoFactorChallengeToken(token: string): Promise<{
   method: TwoFactorMethod;
 } | null> {
   try {
-    const { payload } = await jwtVerify(token, getJwtSigningSecretBytes());
+    const { payload } = await jwtVerify(token, getJwtSigningSecretBytes(), {
+      algorithms: ["HS256"],
+      audience: CHALLENGE_TOKEN_AUDIENCE,
+    });
     if (
       payload.purpose !== "2fa_challenge" ||
       typeof payload.userId !== "string" ||
@@ -161,35 +170,6 @@ export async function verifyTwoFactorChallengeToken(token: string): Promise<{
   } catch {
     return null;
   }
-}
-
-async function getSystemCredentialsForDelivery(tenantId: string) {
-  const rows = await db("api_settings")
-    .leftJoin("users", "api_settings.user_id", "users.id")
-    .where("api_settings.tenant_id", tenantId)
-    .select("api_settings.*", "users.role as owner_role")
-    .orderByRaw("CASE WHEN users.role = 'admin' THEN 0 ELSE 1 END");
-
-  const row = rows[0];
-  if (!row) return null;
-
-  return {
-    arkessel: {
-      apiKey: row.arkessel_api_key ? decrypt(row.arkessel_api_key) : "",
-      senderId: row.arkessel_sender_id || "InvPro",
-      baseUrl:
-        row.arkessel_base_url || "https://sms.arkesel.com/api/v2/sms/send",
-    },
-    smtp: {
-      host: row.smtp_host || "smtp.gmail.com",
-      port: Number(row.smtp_port) || 587,
-      secure: Boolean(row.smtp_secure),
-      user: row.smtp_user || "",
-      pass: row.smtp_password ? decrypt(row.smtp_password) : "",
-      fromName: row.smtp_from_name || "Inventory Pro",
-      fromEmail: row.smtp_from_email || row.smtp_user || "",
-    },
-  };
 }
 
 async function getBusinessProfileForEmail(tenantId: string): Promise<{
@@ -246,7 +226,7 @@ export async function issueAndSendTwoFactorCode(user: {
     };
   }
 
-  const creds = await getSystemCredentialsForDelivery(tenantId);
+  const creds = await getDecryptedApiCredentials(tenantId);
   if (method === "email" && (!creds?.smtp.user || !creds?.smtp.pass)) {
     return {
       success: false,
@@ -291,6 +271,7 @@ export async function issueAndSendTwoFactorCode(user: {
   if (method === "email") {
     try {
       const { businessName, logoUrl } = await getBusinessProfileForEmail(tenantId);
+      assertPublicSmtpServer(creds!.smtp.host, creds!.smtp.port);
       const transporter = nodemailer.createTransport({
         host: creds!.smtp.host,
         port: creds!.smtp.port,
@@ -298,9 +279,7 @@ export async function issueAndSendTwoFactorCode(user: {
         auth: { user: creds!.smtp.user, pass: creds!.smtp.pass },
       });
 
-      const from = creds!.smtp.fromName
-        ? `"${creds!.smtp.fromName}" <${creds!.smtp.fromEmail}>`
-        : creds!.smtp.fromEmail;
+      const from = `"${creds!.smtp.fromName || "Inventory Pro"}" <${creds!.smtp.fromEmail}>`;
 
       const html = buildEmailHtml({
         businessName,
@@ -333,6 +312,7 @@ export async function issueAndSendTwoFactorCode(user: {
     }
   } else {
     try {
+      assertSmsProviderUrl(creds!.arkessel.baseUrl);
       const response = await fetch(creds!.arkessel.baseUrl, {
         method: "POST",
         headers: {

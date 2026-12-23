@@ -124,7 +124,7 @@ export default function AccountScreen() {
   const handleConfirmSwitchToMobileOnly = () => {
     const warning =
       pendingOutboxCount > 0
-        ? `You have ${pendingOutboxCount} pending offline change(s). We'll attempt to sync them first before switching back to Mobile-Only mode.`
+        ? `You have ${pendingOutboxCount} change${pendingOutboxCount === 1 ? "" : "s"} waiting to upload. They will be uploaded first, and the switch only happens if that works.`
         : "Switch back to local Mobile-Only storage? You will sign out of the cloud workspace on this device.";
 
     Alert.alert("Switch to Mobile-Only Mode", warning, [
@@ -133,7 +133,16 @@ export default function AccountScreen() {
         text: "Switch Mode",
         style: "destructive",
         onPress: () => {
-          void switchBackToMobileOnly();
+          switchBackToMobileOnly().catch((err: unknown) => {
+            toast.error(
+              "Could not switch",
+              getUserErrorMessage(
+                err,
+                "Your changes are not uploaded yet. Please try again.",
+                "AccountScreen.switchBackToMobileOnly",
+              ),
+            );
+          });
         },
       },
     ]);

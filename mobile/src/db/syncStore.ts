@@ -1,4 +1,4 @@
-import { and, asc, desc, eq, inArray, ne, sql } from "drizzle-orm";
+import { and, asc, desc, eq, inArray, isNull, ne, or, sql } from "drizzle-orm";
 import { reclaimSqliteSpace, type ExpoSqliteDrizzleDb } from "./client";
 import { generateId } from "./crypto";
 import {
@@ -191,7 +191,7 @@ export function replaceLocalSnapshotWithCloud(
   const nowIso = new Date().toISOString();
 
   db.transaction((tx) => {
-    // Clear transactional cache tables before hydrating tenant snapshot
+    // Clear the cached cloud data. The outbox stays: its rows exist only on this phone.
     tx.delete(saleItems).run();
     tx.delete(sales).run();
     tx.delete(inventory).run();
@@ -204,7 +204,6 @@ export function replaceLocalSnapshotWithCloud(
     tx.delete(broadcastMessages).run();
     tx.delete(auditLogs).run();
     tx.delete(settings).run();
-    tx.delete(syncOutbox).run();
     tx.delete(userSessions).run();
 
     // Ensure authenticated cloud user & synced tenant staff exist locally for FK references
@@ -2443,8 +2442,22 @@ export function applyRemoteSyncEvent(
   };
 }
 
+/** The store and person a waiting change belongs to. Only they may upload it. */
+export interface OutboxOwner {
+  tenantId: string;
+  userId: string;
+}
+
+function ownedBy(owner: OutboxOwner) {
+  return and(
+    eq(syncOutbox.tenantId, owner.tenantId),
+    or(eq(syncOutbox.userId, owner.userId), isNull(syncOutbox.userId)),
+  );
+}
+
 export function enqueueOutboxMutation(
   db: ExpoSqliteDrizzleDb,
+  owner: OutboxOwner,
   input: {
     clientMutationId: string;
     entityType: string;
@@ -2469,6 +2482,8 @@ export function enqueueOutboxMutation(
       payloadJson,
       status: "pending",
       retryCount: 0,
+      tenantId: owner.tenantId,
+      userId: owner.userId,
       createdAt: nowIso,
     })
     .run();
@@ -2506,41 +2521,54 @@ function mapOutboxRow(r: typeof syncOutbox.$inferSelect): SyncOutboxItem {
 
 export function listPendingOutboxItems(
   db: ExpoSqliteDrizzleDb,
+  owner: OutboxOwner,
 ): SyncOutboxItem[] {
   const rows = db
     .select()
     .from(syncOutbox)
-    .where(inArray(syncOutbox.status, ["pending", "processing"]))
+    .where(
+      and(ownedBy(owner), inArray(syncOutbox.status, ["pending", "processing"])),
+    )
     .orderBy(asc(syncOutbox.createdAt))
     .all();
 
   return rows.map(mapOutboxRow);
 }
 
+/** Without an owner, lists what everyone has waiting on this phone. */
 export function listAllOutboxItems(
   db: ExpoSqliteDrizzleDb,
+  owner?: OutboxOwner,
 ): SyncOutboxItem[] {
   const rows = db
     .select()
     .from(syncOutbox)
+    .where(owner ? ownedBy(owner) : undefined)
     .orderBy(desc(syncOutbox.createdAt))
     .all();
 
   return rows.map(mapOutboxRow);
 }
 
-export function getOutboxCounts(db: ExpoSqliteDrizzleDb): {
+export function getOutboxCounts(
+  db: ExpoSqliteDrizzleDb,
+  owner: OutboxOwner | null,
+): {
   pending: number;
   conflict: number;
+  /** Waiting for another person, or for another store, to sign in here. */
+  heldForOthers: number;
 } {
-  const rows = db.select({ status: syncOutbox.status }).from(syncOutbox).all();
-  let pending = 0;
-  let conflict = 0;
-  for (const r of rows) {
-    if (r.status === "pending" || r.status === "processing") pending += 1;
-    else if (r.status === "conflict" || r.status === "failed") conflict += 1;
-  }
-  return { pending, conflict };
+  const total = db.select({ id: syncOutbox.id }).from(syncOutbox).all().length;
+  const own = owner ? listAllOutboxItems(db, owner) : [];
+  const conflict = own.filter(
+    (item) => item.status === "conflict" || item.status === "failed",
+  ).length;
+  return {
+    pending: own.length - conflict,
+    conflict,
+    heldForOthers: total - own.length,
+  };
 }
 
 export function markOutboxItemState(
@@ -2593,11 +2621,14 @@ export function resetOutboxItemForRetry(
 
 export function resetAllFailedOutboxItemsForRetry(
   db: ExpoSqliteDrizzleDb,
+  owner: OutboxOwner,
 ): number {
   const rows = db
     .select({ id: syncOutbox.id })
     .from(syncOutbox)
-    .where(inArray(syncOutbox.status, ["conflict", "failed"]))
+    .where(
+      and(ownedBy(owner), inArray(syncOutbox.status, ["conflict", "failed"])),
+    )
     .all();
   if (rows.length === 0) return 0;
 
@@ -2606,7 +2637,9 @@ export function resetAllFailedOutboxItemsForRetry(
       status: "pending",
       lastError: null,
     })
-    .where(inArray(syncOutbox.status, ["conflict", "failed"]))
+    .where(
+      and(ownedBy(owner), inArray(syncOutbox.status, ["conflict", "failed"])),
+    )
     .run();
   return rows.length;
 }
@@ -2639,19 +2672,27 @@ export function removeOutboxItem(db: ExpoSqliteDrizzleDb, id: string): void {
   db.delete(syncOutbox).where(eq(syncOutbox.id, id)).run();
 }
 
-export function clearFailedOutboxItems(db: ExpoSqliteDrizzleDb): void {
+export function clearFailedOutboxItems(
+  db: ExpoSqliteDrizzleDb,
+  owner: OutboxOwner,
+): void {
   db.delete(syncOutbox)
-    .where(inArray(syncOutbox.status, ["conflict", "failed"]))
+    .where(
+      and(ownedBy(owner), inArray(syncOutbox.status, ["conflict", "failed"])),
+    )
     .run();
 }
 
 export function listConflictOutboxMutationIds(
   db: ExpoSqliteDrizzleDb,
+  owner: OutboxOwner,
 ): string[] {
   const rows = db
     .select({ clientMutationId: syncOutbox.clientMutationId })
     .from(syncOutbox)
-    .where(inArray(syncOutbox.status, ["conflict", "failed"]))
+    .where(
+      and(ownedBy(owner), inArray(syncOutbox.status, ["conflict", "failed"])),
+    )
     .all();
   return Array.from(
     new Set(rows.map((r) => String(r.clientMutationId || "").trim()).filter(Boolean)),

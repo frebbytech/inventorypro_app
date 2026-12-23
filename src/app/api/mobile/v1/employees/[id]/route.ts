@@ -1,6 +1,6 @@
 import { NextResponse } from "next/server";
 import db from "@/db/knex";
-import { hashPassword } from "@/lib/auth";
+import { hashPassword, revokeUserSessions } from "@/lib/auth";
 import {
   insertSyncEvent,
   publishSyncEvent,
@@ -149,7 +149,7 @@ export async function PATCH(
   const { id } = await context.params;
   return withMobileAuth(
     req,
-    async ({ session, tenantId, clientMutationId }) => {
+    async ({ session, tenantId, clientMutationId, token }) => {
       const body = await req.json().catch(() => ({}));
       const mutationId = extractClientMutationId(req, body) || clientMutationId;
 
@@ -214,6 +214,11 @@ export async function PATCH(
           } catch (err) {
             await trx.rollback();
             throw err;
+          }
+          if (updates.password_hash) {
+            await revokeUserSessions(id, {
+              exceptToken: id === session.id ? token : null,
+            });
           }
 
           for (const evt of eventsToPublish) {

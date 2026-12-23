@@ -750,11 +750,11 @@ export async function enrichSyncEventRecord(
 
 export function scopeSyncEventsForUser(
   events: SyncEventDto[],
-  viewer: { userId?: string | null; role?: string | null },
+  viewer: { userId: string; role: string },
 ): SyncEventDto[] {
-  const viewerId = viewer.userId ? String(viewer.userId) : null;
+  const viewerId = viewer.userId;
   const isAdmin = viewer.role === "admin";
-  if (!viewerId) return events;
+  if (!viewerId) return [];
 
   const scoped: SyncEventDto[] = [];
   for (const evt of events) {

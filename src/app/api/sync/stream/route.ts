@@ -23,5 +23,7 @@ export async function GET(req: Request) {
     req,
     tenantId: session.tenant_id || DEFAULT_TENANT_ID,
     sinceCursor,
+    userId: session.id,
+    role: session.role,
   });
 }

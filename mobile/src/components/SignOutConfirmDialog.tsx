@@ -13,9 +13,11 @@ export function SignOutConfirmDialog({
   onClose: () => void;
 }) {
   const { theme } = useTheme();
-  const { user, signOut } = useAuth();
+  const { user, signOut, pendingOutboxCount, conflictOutboxCount } = useAuth();
   const { colors, radii, spacing, typography } = theme;
   const [signingOut, setSigningOut] = useState(false);
+
+  const waitingCount = pendingOutboxCount + conflictOutboxCount;
 
   const displayName = user
     ? [user.firstname, user.lastname].filter(Boolean).join(" ").trim() ||
@@ -90,8 +92,9 @@ export function SignOutConfirmDialog({
               { color: colors.mutedForeground, marginTop: spacing.md },
             ]}
           >
-            You&apos;ll be signed out of your account and returned to the sign-in
-            screen. Your local SQLite data remains saved on this device.
+            {waitingCount > 0
+              ? `${waitingCount} change${waitingCount === 1 ? " has" : "s have"} not been uploaded yet. ${waitingCount === 1 ? "It stays" : "They stay"} on this phone and will upload only after you sign in here again.`
+              : "You'll go back to the sign-in screen. Everything you recorded is saved."}
           </Text>
 
           <View style={[styles.actions, { marginTop: spacing.lg }]}>

@@ -1,12 +1,12 @@
 import { NextResponse } from "next/server";
 import db from "@/db/knex";
-import { hashPassword, verifyPassword } from "@/lib/auth";
+import { hashPassword, revokeUserSessions, verifyPassword } from "@/lib/auth";
 import { HttpStatusError, withMobileAuth } from "@/lib/mobile-api";
 
 export const dynamic = "force-dynamic";
 
 export async function POST(req: Request) {
-  return withMobileAuth(req, async ({ session, tenantId }) => {
+  return withMobileAuth(req, async ({ session, tenantId, token }) => {
     const body = await req.json().catch(() => ({}));
     const currentPassword = String(body.currentPassword ?? "");
     const newPassword = String(body.newPassword ?? "");
@@ -38,6 +38,7 @@ export async function POST(req: Request) {
         password_hash: nextHash,
         updated_at: new Date().toISOString(),
       });
+    await revokeUserSessions(session.id, { exceptToken: token });
 
     return NextResponse.json({ ok: true });
   });

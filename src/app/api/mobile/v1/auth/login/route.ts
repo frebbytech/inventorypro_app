@@ -1,9 +1,8 @@
 import { NextResponse } from "next/server";
 import db from "@/db/knex";
 import {
-  createJWT,
+  createUserSession,
   ensureAuthSchema,
-  hashPassword,
   verifyPassword,
 } from "@/lib/auth";
 import {
@@ -137,10 +136,6 @@ export async function POST(req: Request) {
     let valid = false;
     if (user.password_hash) {
       valid = await verifyPassword(password, user.password_hash);
-    } else {
-      const defaultHash = await hashPassword(password);
-      await db("users").where("id", user.id).update({ password_hash: defaultHash });
-      valid = true;
     }
 
     if (!valid) {
@@ -269,36 +264,16 @@ export async function POST(req: Request) {
     ).toISOString();
     const role = user.role === "admin" ? "admin" : "member";
 
-    const token = await createJWT({
-      userId: user.id,
-      tenantId,
-      tenantSlug,
-      username: user.username,
-      role,
-    });
+    const token = await createUserSession(
+      { userId: user.id, tenantId, tenantSlug, username: user.username, role },
+      {
+        name: body.deviceName || "InventoryPro Mobile",
+        type: body.deviceType || "mobile",
+        operatingSystem: body.operatingSystem || "Mobile App",
+      },
+    );
 
     await db("users").where("id", user.id).update({ last_login_at: nowIso });
-    await db("user_sessions")
-      .where("user_id", user.id)
-      .andWhere((qb) => {
-        qb.where("expires_at", "<", nowIso).orWhere("is_active", 0);
-      })
-      .del()
-      .catch(() => {});
-    await db("user_sessions")
-      .insert({
-        id: generateId(),
-        tenant_id: tenantId,
-        user_id: user.id,
-        token,
-        device_name: body.deviceName || "InventoryPro Mobile",
-        device_type: body.deviceType || "mobile",
-        operating_system: body.operatingSystem || "Mobile App",
-        is_active: 1,
-        last_activity_at: nowIso,
-        expires_at: expiresAt,
-      })
-      .catch(() => {});
 
     const sessionUser = {
       id: user.id,

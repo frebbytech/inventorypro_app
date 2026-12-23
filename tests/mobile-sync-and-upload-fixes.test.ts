@@ -1,6 +1,6 @@
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import db from "@/db/knex";
-import { createJWT, ensureAuthSchema, registerWorkspaceAccount } from "@/lib/auth";
+import { createUserSession, ensureAuthSchema, registerWorkspaceAccount } from "@/lib/auth";
 import {
   buildDailyReportDto,
   buildSalesReportDto,
@@ -81,7 +81,7 @@ describe("Web/mobile timestamp normalization and today sales sync visibility", (
 
     tenantId = reg.tenant.id;
     userId = reg.user.id;
-    token = await createJWT({
+    token = await createUserSession({
       userId,
       tenantId,
       tenantSlug: reg.tenant.slug,

@@ -118,7 +118,7 @@ export function RealtimeSyncProvider({
           setLastCursor(cursorRef.current);
         }
         setLastSyncedAt(new Date().toISOString());
-        scheduleRefresh(data.entity_type);
+        scheduleRefresh(data.entityType);
       } catch {
         scheduleRefresh();
       }

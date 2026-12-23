@@ -20,9 +20,14 @@ import {
   getAuthSession,
   hashPassword,
   verifyPassword,
-  createJWT,
+  createUserSession,
+  getSessionCookieToken,
+  renewUserSession,
+  revokeSessionToken,
+  revokeUserSessions,
   setAuthCookie,
   getAuthSessionInfo,
+  verifyJWT,
   removeAuthCookie,
   ensureAuthSchema,
   registerWorkspaceAccount,
@@ -50,7 +55,7 @@ const REMOVABLE_TENANT_TABLES = new Set([
 // Helpers
 // ──────────────────────────────────────────────────────────────
 
-export async function getUserFromDb(id: string) {
+async function getUserFromDb(id: string) {
   await ensureAuthSchema();
   return db("users as u")
     .leftJoin("tenants as t", "u.tenant_id", "t.id")
@@ -230,12 +235,6 @@ export async function loginUser(formData: {
     let isValid = false;
     if (user.password_hash) {
       isValid = await verifyPassword(formData.password, user.password_hash);
-    } else {
-      const defaultHash = await hashPassword(formData.password);
-      await db("users")
-        .where("id", user.id)
-        .update({ password_hash: defaultHash });
-      isValid = true;
     }
 
     if (!isValid) {
@@ -321,7 +320,7 @@ export async function loginUser(formData: {
       });
     }
 
-    const token = await createJWT({
+    const token = await createUserSession({
       userId: user.id,
       tenantId,
       tenantSlug,
@@ -331,33 +330,9 @@ export async function loginUser(formData: {
 
     await setAuthCookie(token);
 
-    const nowIso = new Date().toISOString();
     await db("users")
       .where("id", user.id)
-      .update({ last_login_at: nowIso });
-
-    await db("user_sessions")
-      .where("user_id", user.id)
-      .andWhere((qb) => {
-        qb.where("expires_at", "<", nowIso).orWhere("is_active", 0);
-      })
-      .del()
-      .catch(() => {});
-
-    await db("user_sessions")
-      .insert({
-        id: generateId(),
-        tenant_id: tenantId,
-        user_id: user.id,
-        token,
-        device_name: "Web Browser",
-        device_type: "web",
-        operating_system: "Web",
-        is_active: 1,
-        last_activity_at: nowIso,
-        expires_at: new Date(Date.now() + 7 * 24 * 60 * 60 * 1000).toISOString(),
-      })
-      .catch(() => {});
+      .update({ last_login_at: new Date().toISOString() });
 
     await createActivityLog({
       activity_type: "user_login",
@@ -406,7 +381,12 @@ export async function registerWorkspaceAction(_input: {
 
 export async function logoutUser(): Promise<Result<{ success: boolean }>> {
   try {
+    const token = await getSessionCookieToken();
+    const decoded = token ? await verifyJWT(token) : null;
     await removeAuthCookie();
+    if (token && decoded) {
+      await revokeSessionToken(decoded.userId, token);
+    }
     return Result.ok({ success: true });
   } catch (error: any) {
     console.error("Logout failed:", error);
@@ -448,26 +428,23 @@ export async function extendSession(): Promise<
       return Result.fail("No active session found to extend");
     }
 
-    const newToken = await createJWT({
-      userId: session.id,
-      tenantId: session.tenant_id,
-      tenantSlug: session.tenant_slug,
-      username: session.username,
-      role: session.role,
-    });
+    const currentToken = await getSessionCookieToken();
+    if (!currentToken) {
+      return Result.fail("No active session found to extend");
+    }
+
+    const { token: newToken, expiresAt: newExpiresAt } = await renewUserSession(
+      currentToken,
+      {
+        userId: session.id,
+        tenantId: session.tenant_id,
+        tenantSlug: session.tenant_slug,
+        username: session.username,
+        role: session.role,
+      },
+    );
 
     await setAuthCookie(newToken);
-
-    const newExpiresAt = Date.now() + 7 * 24 * 60 * 60 * 1000;
-
-    await db("user_sessions")
-      .where({ user_id: session.id, tenant_id: session.tenant_id, is_active: 1 })
-      .update({
-        token: newToken,
-        last_activity_at: new Date().toISOString(),
-        expires_at: new Date(newExpiresAt).toISOString(),
-      })
-      .catch(() => {});
 
     await createActivityLog({
       activity_type: "session_extended",
@@ -984,6 +961,10 @@ export async function updatePassword(
     await db("users")
       .where({ id, tenant_id: currentUser.tenant_id })
       .update({ password_hash: pwdHash, updated_at: new Date().toISOString() });
+    await revokeUserSessions(id, {
+      exceptToken:
+        id === currentUser.id ? await getSessionCookieToken() : null,
+    });
 
     await createAuditLog({
       entity_type: "user",

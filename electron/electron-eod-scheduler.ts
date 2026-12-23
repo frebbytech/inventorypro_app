@@ -19,36 +19,13 @@
 
 import cron from "node-cron";
 import { app } from "electron";
-import { randomBytes } from "node:crypto";
-import { readFileSync, writeFileSync, existsSync } from "node:fs";
-import { join } from "node:path";
-
-// ── A per-install secret, generated once, stored alongside app data. ──
-// Not protecting against a remote attacker here (nothing external can
-// reach localhost) — this guards against other local processes on the
-// same machine hitting the port, same defense-in-depth reasoning as any
-// localhost-bound admin endpoint.
-function getOrCreateCronSecret(): string {
-  const configPath = join(app.getPath("userData"), "cron-secret.json");
-  if (existsSync(configPath)) {
-    return JSON.parse(readFileSync(configPath, "utf-8")).secret;
-  }
-  const secret = randomBytes(32).toString("hex");
-  writeFileSync(configPath, JSON.stringify({ secret }));
-  return secret;
-}
+import { getOrCreateLocalSecret } from "./helpers/local-secret";
 
 async function pingEodRouteOnce(
   port: number,
   secret: string,
 ): Promise<boolean> {
-  const isDev = !app.isPackaged;
-
-  const baseURL = isDev
-    ? `https://localhost:${port}/api/cron/eod-report`
-    : `http://localhost:${port}/api/cron/eod-report`;
-
-  const res = await fetch(baseURL, {
+  const res = await fetch(`http://localhost:${port}/api/cron/eod-report`, {
     headers: {
       Authorization: `Bearer ${secret}`,
       // Force a fresh TCP connection instead of letting undici reuse a
@@ -130,7 +107,7 @@ export async function waitForNextServerReady(
 }
 
 export function startEodScheduler(nextServerPort: number) {
-  const secret = getOrCreateCronSecret();
+  const secret = getOrCreateLocalSecret("cron-secret");
   let lastCheckOk = true;
 
   // ── Path 1: periodic check while the app is running ──

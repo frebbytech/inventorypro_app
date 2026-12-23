@@ -16,22 +16,26 @@ import {
   normalizeTenantAccessMode,
 } from "@/lib/tenant";
 import {
-  createSuperAdminJWT,
+  createSuperAdminSession,
   ensureSuperAdminSchema,
   getConfiguredSuperAdminSeedPassword,
   getPlatformMobileConfig,
   getSuperAdminSession,
+  isSuperAdminClaimAllowed,
+  markSuperAdminLoginSucceeded,
   normalizePlatformServerUrl,
+  registerSuperAdminLoginAttempt,
   removeSuperAdminCookie,
+  revokeCurrentSuperAdminSession,
   ROOT_SUPER_ADMIN_ID,
   setPlatformMobileServerUrl,
   setSuperAdminCookie,
   type SuperAdminSession,
 } from "@/lib/super-admin";
 import { isPlaceholderSecret } from "@/lib/env-secrets";
+import { isPrivateOrLoopbackHost } from "@/lib/network-hosts";
 import {
   getProductionOpsSnapshot,
-  isPrivateOrLoopbackHost,
   revokeBoundPushDevice,
   type ProductionOpsSnapshot,
 } from "@/lib/ops";
@@ -69,6 +73,11 @@ export async function claimInitialSuperAdmin(input: {
   }>
 > {
   try {
+    if (!isSuperAdminClaimAllowed()) {
+      return Result.fail(
+        "Set SUPER_ADMIN_PASSWORD in the server settings and restart to create the Super Admin account.",
+      );
+    }
     await ensureSuperAdminSchema();
 
     const { hasExplicitEnv } = getConfiguredSuperAdminSeedPassword();
@@ -128,7 +137,7 @@ export async function claimInitialSuperAdmin(input: {
       );
     }
 
-    const token = await createSuperAdminJWT({
+    const token = await createSuperAdminSession({
       superAdminId: claimed.id,
       username: claimed.username,
       email: claimed.email,
@@ -170,6 +179,15 @@ export async function loginSuperAdmin(input: {
       .orWhereRaw("LOWER(email) = ?", [identifier])
       .first();
 
+    const { attemptId, blocked } = await registerSuperAdminLoginAttempt(
+      admin?.id ? String(admin.id) : identifier,
+    );
+    if (blocked) {
+      return Result.fail(
+        "Too many failed sign-in attempts. Please wait 15 minutes and try again.",
+      );
+    }
+
     if (!admin?.password_hash) {
       return Result.fail("Invalid Super Admin credentials.");
     }
@@ -179,12 +197,14 @@ export async function loginSuperAdmin(input: {
       return Result.fail("Invalid Super Admin credentials.");
     }
 
+    await markSuperAdminLoginSucceeded(attemptId);
+
     const nowIso = new Date().toISOString();
     await db("super_admins")
       .where("id", admin.id)
       .update({ last_login_at: nowIso, updated_at: nowIso });
 
-    const token = await createSuperAdminJWT({
+    const token = await createSuperAdminSession({
       superAdminId: String(admin.id),
       username: String(admin.username),
       email: String(admin.email),
@@ -206,6 +226,7 @@ export async function loginSuperAdmin(input: {
 
 export async function logoutSuperAdmin(): Promise<Result<{ success: true }>> {
   try {
+    await revokeCurrentSuperAdminSession();
     await removeSuperAdminCookie();
     return Result.ok({ success: true });
   } catch (error: any) {

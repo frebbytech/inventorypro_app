@@ -333,6 +333,8 @@ function ensureTablesSync(sqlite: SQLite.SQLiteDatabase): void {
       status TEXT NOT NULL DEFAULT 'pending' CHECK (status IN ('pending', 'processing', 'conflict', 'failed')),
       retry_count INTEGER NOT NULL DEFAULT 0,
       last_error TEXT DEFAULT NULL,
+      tenant_id TEXT DEFAULT NULL,
+      user_id TEXT DEFAULT NULL,
       created_at TEXT NOT NULL DEFAULT (datetime('now'))
     );
 
@@ -343,6 +345,14 @@ function ensureTablesSync(sqlite: SQLite.SQLiteDatabase): void {
   ensureColumnExists(sqlite, "users", "two_factor_enabled", "INTEGER NOT NULL DEFAULT 0");
   ensureColumnExists(sqlite, "users", "two_factor_method", "TEXT NOT NULL DEFAULT 'email'");
   ensureColumnExists(sqlite, "users", "two_factor_updated_at", "TEXT DEFAULT NULL");
+
+  ensureColumnExists(sqlite, "sync_outbox", "tenant_id", "TEXT DEFAULT NULL");
+  ensureColumnExists(sqlite, "sync_outbox", "user_id", "TEXT DEFAULT NULL");
+  sqlite.execSync(`
+    UPDATE sync_outbox
+    SET tenant_id = (SELECT value FROM sync_meta WHERE key = 'tenant_id')
+    WHERE tenant_id IS NULL;
+  `);
 
   ensureColumnExists(sqlite, "settings", "language", "TEXT NOT NULL DEFAULT 'en'");
   ensureColumnExists(sqlite, "settings", "notification_email", "INTEGER NOT NULL DEFAULT 0");
@@ -1006,7 +1016,46 @@ export function reclaimSqliteSpace(): void {
   }
 }
 
+const CLEAR_CLOUD_CACHE_SQL = `
+  PRAGMA foreign_keys = OFF;
+  DELETE FROM sale_items;
+  DELETE FROM sales;
+  DELETE FROM inventory;
+  DELETE FROM products;
+  DELETE FROM product_categories;
+  DELETE FROM customers;
+  DELETE FROM supplier_transactions;
+  DELETE FROM suppliers;
+  DELETE FROM notifications;
+  DELETE FROM broadcast_messages;
+  DELETE FROM audit_logs;
+  DELETE FROM user_sessions;
+  DELETE FROM settings;
+  DELETE FROM sync_meta;
+  DELETE FROM users;
+  PRAGMA foreign_keys = ON;
+`;
+
+/**
+ * Empty the copy of the cloud data so that it can be downloaded again. Changes
+ * waiting to be uploaded exist only on this phone, so the file is never deleted
+ * while there are any.
+ */
 export async function resetDatabaseForCloudSync(): Promise<ExpoSqliteDrizzleDb> {
+  const waiting = getRawSqlite().getFirstSync<{ total: number }>(
+    "SELECT COUNT(*) AS total FROM sync_outbox;",
+  );
+  if ((waiting?.total ?? 0) > 0) {
+    try {
+      getRawSqlite().execSync(CLEAR_CLOUD_CACHE_SQL);
+    } catch {
+      throw new Error(
+        "This phone's storage is full. Free up some space and try again. Your waiting changes are still saved on this phone.",
+      );
+    }
+    return getDrizzleDb();
+  }
+
   readyPromise = null;
   if (rawSqlite) {
     try {
@@ -1031,29 +1080,8 @@ export async function resetDatabaseForCloudSync(): Promise<ExpoSqliteDrizzleDb> 
     await SQLite.deleteDatabaseAsync(DATABASE_NAME);
   } catch {
     // Fallback if file deletion is blocked (e.g. web engine): clear tables in place
-    const sqlite = getRawSqlite();
     try {
-      sqlite.execSync(`
-        PRAGMA foreign_keys = OFF;
-        DELETE FROM sale_items;
-        DELETE FROM sales;
-        DELETE FROM inventory;
-        DELETE FROM products;
-        DELETE FROM product_categories;
-        DELETE FROM customers;
-        DELETE FROM supplier_transactions;
-        DELETE FROM suppliers;
-        DELETE FROM notifications;
-        DELETE FROM broadcast_messages;
-        DELETE FROM audit_logs;
-        DELETE FROM user_sessions;
-        DELETE FROM settings;
-        DELETE FROM sync_outbox;
-        DELETE FROM sync_meta;
-        DELETE FROM users;
-        PRAGMA foreign_keys = ON;
-        VACUUM;
-      `);
+      getRawSqlite().execSync(`${CLEAR_CLOUD_CACHE_SQL} VACUUM;`);
     } catch {
       // ignore
     }

@@ -1,6 +1,9 @@
 import { NextResponse } from "next/server";
-import db from "@/db/knex";
-import { extractTokenFromRequest, verifyJWT } from "@/lib/auth";
+import {
+  extractTokenFromRequest,
+  revokeSessionToken,
+  verifyJWT,
+} from "@/lib/auth";
 import {
   isValidExpoPushToken,
   unregisterMobilePushToken,
@@ -18,10 +21,7 @@ export async function POST(req: Request) {
     if (token) {
       const decoded = await verifyJWT(token);
       if (decoded?.userId) {
-        await db("user_sessions")
-          .where({ user_id: decoded.userId, token })
-          .update({ is_active: 0 })
-          .catch(() => {});
+        await revokeSessionToken(decoded.userId, token).catch(() => {});
 
         if (rawPushToken && isValidExpoPushToken(rawPushToken)) {
           await unregisterMobilePushToken({

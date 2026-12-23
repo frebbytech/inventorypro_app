@@ -16,6 +16,9 @@ export default async function SuperAdminLoginPage() {
   const bootstrapState = await getSuperAdminBootstrapState();
 
   return (
-    <SuperAdminLoginForm bootstrapRequired={bootstrapState.bootstrapRequired} />
+    <SuperAdminLoginForm
+      bootstrapRequired={bootstrapState.bootstrapRequired}
+      claimAllowed={bootstrapState.claimAllowed}
+    />
   );
 }

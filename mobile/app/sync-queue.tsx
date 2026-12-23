@@ -65,6 +65,7 @@ export default function SyncQueueScreen() {
     syncVersion,
     pendingOutboxCount,
     conflictOutboxCount,
+    heldOutboxCount,
     lastSyncedAt,
     syncError,
     triggerSyncNow,
@@ -419,6 +420,11 @@ export default function SyncQueueScreen() {
           </CardHeader>
 
           <CardContent style={{ paddingTop: spacing.md, gap: spacing.md }}>
+            {heldOutboxCount > 0 ? (
+              <Text style={[typography.caption, { color: colors.warningText }]}>
+                {`${heldOutboxCount} more change${heldOutboxCount === 1 ? "" : "s"} on this phone ${heldOutboxCount === 1 ? "belongs" : "belong"} to another account. The person who made ${heldOutboxCount === 1 ? "it" : "them"} must sign in here to upload ${heldOutboxCount === 1 ? "it" : "them"}.`}
+              </Text>
+            ) : null}
             <View style={styles.kpiRow}>
               <View
                 style={[

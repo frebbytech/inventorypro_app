@@ -3,7 +3,7 @@ import { GET as syncDeltaGet } from "@/app/api/mobile/v1/sync/delta/route";
 import { POST as syncMergePost } from "@/app/api/mobile/v1/sync/merge/route";
 import db from "@/db/knex";
 import {
-  createJWT,
+  createUserSession,
   ensureAuthSchema,
   hashPassword,
   registerWorkspaceAccount,
@@ -62,21 +62,21 @@ describe("Incremental Delta Sync, Role Scoping & Offline Merge", () => {
       updated_at: new Date().toISOString(),
     });
 
-    adminAToken = await createJWT({
+    adminAToken = await createUserSession({
       userId: adminAUserId,
       tenantId: tenantAId,
       tenantSlug: regA.tenant.slug,
       username: regA.user.username,
       role: "admin",
     });
-    memberAToken = await createJWT({
+    memberAToken = await createUserSession({
       userId: memberAUserId,
       tenantId: tenantAId,
       tenantSlug: regA.tenant.slug,
       username: `cashier_a_${suffix}`,
       role: "member",
     });
-    adminBToken = await createJWT({
+    adminBToken = await createUserSession({
       userId: regB.user.id,
       tenantId: tenantBId,
       tenantSlug: regB.tenant.slug,
@@ -294,7 +294,7 @@ describe("Incremental Delta Sync, Role Scoping & Offline Merge", () => {
       email: `pruned_${suffix}@example.com`,
       password: "Password123!",
     });
-    const token = await createJWT({
+    const token = await createUserSession({
       userId: reg.user.id,
       tenantId: reg.tenant.id,
       tenantSlug: reg.tenant.slug,
@@ -367,7 +367,7 @@ describe("Incremental Delta Sync, Role Scoping & Offline Merge", () => {
         {
           receiptNo: `MOB-TEST-${mergeKey.slice(-6)}`,
           customerName: "Offline Walk-in",
-          totalAmount: 12,
+          totalAmount: 9999,
           paymentMode: "cash",
           status: "completed",
           items: [
@@ -401,6 +401,13 @@ describe("Incremental Delta Sync, Role Scoping & Offline Merge", () => {
     expect(body1.ok).toBe(true);
     expect(body1.merged.products).toBe(1);
     expect(body1.merged.sales).toBe(1);
+
+    // The total comes from the items, not from the figure the phone sent
+    const importedSale = await db("sales")
+      .where({ tenant_id: tenantAId, receipt_number: payload.sales[0].receiptNo })
+      .first("total_amount", "details");
+    expect(Number(importedSale.total_amount)).toBe(12);
+    expect(JSON.parse(importedSale.details).imported).toBe(true);
 
     // Replay same merge mutation ID — should not duplicate products or sales
     const mergeRes2 = await syncMergePost(

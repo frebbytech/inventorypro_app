@@ -9,7 +9,7 @@ import {
 } from "@/app/api/mobile/v1/sales/route";
 import db from "@/db/knex";
 import {
-  createJWT,
+  createUserSession,
   ensureAuthSchema,
   registerWorkspaceAccount,
 } from "@/lib/auth";
@@ -45,14 +45,14 @@ describe("Tenant Isolation & Atomic POS Checkout", () => {
     tenantAId = regA.tenant.id;
     tenantBId = regB.tenant.id;
 
-    tokenA = await createJWT({
+    tokenA = await createUserSession({
       userId: regA.user.id,
       tenantId: tenantAId,
       tenantSlug: regA.tenant.slug,
       username: regA.user.username,
       role: "admin",
     });
-    tokenB = await createJWT({
+    tokenB = await createUserSession({
       userId: regB.user.id,
       tenantId: tenantBId,
       tenantSlug: regB.tenant.slug,

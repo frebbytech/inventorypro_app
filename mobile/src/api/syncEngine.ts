@@ -25,6 +25,7 @@ import {
   setSyncMetaValue,
   updateOutboxItemPayload,
   type ApplySyncEventResult,
+  type OutboxOwner,
 } from "@/db/syncStore";
 import {
   deleteLocalProductImageIfManaged,
@@ -52,7 +53,23 @@ export interface SyncStateSnapshot {
   lastSyncedAt: string | null;
   pendingOutboxCount: number;
   conflictOutboxCount: number;
+  /** Changes on this phone that another person or store must sign in to upload. */
+  heldOutboxCount: number;
   lastError: string | null;
+}
+
+/**
+ * Whether the server looked at a change and refused it. An expired sign-in (401), a
+ * cancelled request (499), a timeout or a busy server says nothing about the change
+ * itself, so it stays in the queue for the next attempt.
+ */
+function isRejectedByServer(err: unknown): err is ApiError {
+  return (
+    err instanceof ApiError &&
+    err.status >= 400 &&
+    err.status < 500 &&
+    ![401, 408, 429, 499].includes(err.status)
+  );
 }
 
 type SyncListener = (state: SyncStateSnapshot, event?: SyncEventDto) => void;
@@ -76,14 +93,15 @@ export class SyncEngine {
     lastSyncedAt: null,
     pendingOutboxCount: 0,
     conflictOutboxCount: 0,
+    heldOutboxCount: 0,
     lastError: null,
   };
 
   constructor(
     private readonly httpClient: HttpApiClient,
     private readonly getAccessToken: () => string | null,
+    private readonly getOwner: () => OutboxOwner | null,
     private readonly onBootstrapSynced?: (snapshot: SyncBootstrapResponse) => void,
-    private readonly getCurrentUserId?: () => string | null,
     private readonly onDeltaApplied?: (
       result: ApplySyncEventResult,
       event: SyncEventDto,
@@ -121,10 +139,11 @@ export class SyncEngine {
   async refreshOutboxCounts(): Promise<void> {
     try {
       const db = await ensureDbReady();
-      const counts = getOutboxCounts(db);
+      const counts = getOutboxCounts(db, this.getOwner());
       this.setState({
         pendingOutboxCount: counts.pending,
         conflictOutboxCount: counts.conflict,
+        heldOutboxCount: counts.heldForOthers,
       });
     } catch {
       // ignore
@@ -141,13 +160,14 @@ export class SyncEngine {
     const metaCursor = Number(getSyncMetaValue(db, "last_sync_cursor") ?? "0");
     const lastCursor = Math.max(storedCursor, Number.isFinite(metaCursor) ? metaCursor : 0);
     const lastSyncedAt = getSyncMetaValue(db, "last_synced_at");
-    const counts = getOutboxCounts(db);
+    const counts = getOutboxCounts(db, this.getOwner());
 
     this.setState({
       lastCursor,
       lastSyncedAt,
       pendingOutboxCount: counts.pending,
       conflictOutboxCount: counts.conflict,
+      heldOutboxCount: counts.heldForOthers,
       status: "connecting",
     });
 
@@ -203,6 +223,8 @@ export class SyncEngine {
   }
 
   async bootstrapAndHydrate(): Promise<SyncBootstrapResponse> {
+    // Upload first, so that the downloaded copy already holds this phone's changes.
+    await this.flushOutbox();
     this.setState({ status: "syncing", lastError: null });
     const accessToken = this.getAccessToken() ?? undefined;
     const snapshot = await this.httpClient.syncBootstrap(accessToken);
@@ -217,7 +239,7 @@ export class SyncEngine {
       replaceLocalSnapshotWithCloud(db, snapshot);
     }
     await setStoredSyncCursor(snapshot.latestCursor || 0);
-    const counts = getOutboxCounts(db);
+    const counts = getOutboxCounts(db, this.getOwner());
 
     this.setState({
       status: counts.conflict > 0 ? "conflict" : "live",
@@ -225,6 +247,7 @@ export class SyncEngine {
       lastSyncedAt: snapshot.syncedAt || new Date().toISOString(),
       pendingOutboxCount: counts.pending,
       conflictOutboxCount: counts.conflict,
+      heldOutboxCount: counts.heldForOthers,
       lastError: counts.conflict > 0 ? this.state.lastError : null,
     });
     this.onBootstrapSynced?.(snapshot);
@@ -237,6 +260,12 @@ export class SyncEngine {
   }> {
     this.setState({ status: "syncing", lastError: null });
     const db = await ensureDbReady();
+    if (listAllOutboxItems(db).length > 0) {
+      // These changes are also in the local data, so a merge would record them twice.
+      throw new Error(
+        "This phone still has changes waiting from an earlier sign-in. Ask the person who made them to sign in and upload them, then merge.",
+      );
+    }
     const payload = exportLocalDataForMerge(db);
 
     for (const product of payload.products) {
@@ -277,8 +306,9 @@ export class SyncEngine {
   }
 
   async listOutboxItems(): Promise<SyncOutboxItem[]> {
-    const db = await ensureDbReady();
-    return listAllOutboxItems(db);
+    const owner = this.getOwner();
+    if (!owner) return [];
+    return listAllOutboxItems(await ensureDbReady(), owner);
   }
 
   async retryOutboxItem(id: string): Promise<void> {
@@ -289,8 +319,10 @@ export class SyncEngine {
   }
 
   async retryAllConflicts(): Promise<void> {
+    const owner = this.getOwner();
+    if (!owner) return;
     const db = await ensureDbReady();
-    resetAllFailedOutboxItemsForRetry(db);
+    resetAllFailedOutboxItemsForRetry(db, owner);
     await this.refreshOutboxCounts();
     await this.catchUpNow();
   }
@@ -386,10 +418,11 @@ export class SyncEngine {
     existingDb?: Awaited<ReturnType<typeof ensureDbReady>>,
   ): Promise<void> {
     const token = this.getAccessToken();
-    if (!token) return;
+    const owner = this.getOwner();
+    if (!token || !owner) return;
     try {
       const db = existingDb ?? (await ensureDbReady());
-      const conflictIds = listConflictOutboxMutationIds(db);
+      const conflictIds = listConflictOutboxMutationIds(db, owner);
       if (conflictIds.length === 0) return;
 
       const res = await this.httpClient.syncReportAndReconcileConflicts(
@@ -401,7 +434,7 @@ export class SyncEngine {
         .map((m) => m.clientMutationId);
       if (resolvedIds.length > 0 && this.applyOutboxConflictCleanup(db, resolvedIds)) {
         await this.refreshOutboxCounts();
-        const counts = getOutboxCounts(db);
+        const counts = getOutboxCounts(db, this.getOwner());
         this.setState({
           status: counts.conflict > 0 ? "conflict" : "live",
           lastError: counts.conflict > 0 ? this.state.lastError : null,
@@ -524,7 +557,7 @@ export class SyncEngine {
         .catch(() => {});
     }
 
-    const remainingCounts = getOutboxCounts(db);
+    const remainingCounts = getOutboxCounts(db, this.getOwner());
     if (token) {
       try {
         if (remainingCounts.pending === 0 && remainingCounts.conflict === 0) {
@@ -535,7 +568,7 @@ export class SyncEngine {
         this.cleanupUnreferencedLocalPhotos(db, candidateUris);
         return { refreshedFromCloud: true };
       } catch {
-        const counts = getOutboxCounts(db);
+        const counts = getOutboxCounts(db, this.getOwner());
         this.setState({
           status: counts.conflict > 0 ? "conflict" : "offline",
         });
@@ -546,8 +579,10 @@ export class SyncEngine {
   }
 
   async discardConflicts(): Promise<void> {
+    const owner = this.getOwner();
+    if (!owner) return;
     const db = await ensureDbReady();
-    const failedItems = listAllOutboxItems(db).filter(
+    const failedItems = listAllOutboxItems(db, owner).filter(
       (r) => r.status === "conflict" || r.status === "failed",
     );
     const candidateUris = failedItems.flatMap((r) =>
@@ -556,7 +591,7 @@ export class SyncEngine {
     const discardedMutationIds = failedItems
       .map((r) => r.clientMutationId)
       .filter(Boolean);
-    clearFailedOutboxItems(db);
+    clearFailedOutboxItems(db, owner);
     await this.refreshOutboxCounts();
 
     const token = this.getAccessToken();
@@ -574,7 +609,7 @@ export class SyncEngine {
         .catch(() => {});
     }
 
-    const remainingCounts = getOutboxCounts(db);
+    const remainingCounts = getOutboxCounts(db, this.getOwner());
     if (token) {
       try {
         if (remainingCounts.pending === 0 && remainingCounts.conflict === 0) {
@@ -583,7 +618,7 @@ export class SyncEngine {
           await this.catchUpDelta();
         }
       } catch {
-        const counts = getOutboxCounts(db);
+        const counts = getOutboxCounts(db, this.getOwner());
         this.setState({
           status: counts.conflict > 0 ? "conflict" : "offline",
         });
@@ -593,15 +628,16 @@ export class SyncEngine {
   }
 
   async flushOutbox(): Promise<void> {
-    if (this.flushing || !this.getAccessToken()) return;
+    const owner = this.getOwner();
+    if (this.flushing || !this.getAccessToken() || !owner) return;
     this.flushing = true;
 
     try {
       const db = await ensureDbReady();
-      const items = listPendingOutboxItems(db);
+      const items = listPendingOutboxItems(db, owner);
       if (items.length === 0) {
         await this.refreshOutboxCounts();
-        const counts = getOutboxCounts(db);
+        const counts = getOutboxCounts(db, this.getOwner());
         if (this.state.status === "syncing") {
           this.setState({
             status: counts.conflict > 0 ? "conflict" : "live",
@@ -644,7 +680,7 @@ export class SyncEngine {
               .catch(() => {});
           }
         } catch (err) {
-          if (err instanceof ApiError && err.status >= 400 && err.status < 500 && err.status !== 408 && err.status !== 429) {
+          if (isRejectedByServer(err)) {
             const normalized = normalizeError(err, {
               fallback: "This queued change could not be synced.",
               context: `SyncEngine.flushConflict:${item.entityType}`,
@@ -687,7 +723,7 @@ export class SyncEngine {
 
       await this.refreshOutboxCounts();
       if (!hadNetworkError) {
-        const counts = getOutboxCounts(db);
+        const counts = getOutboxCounts(db, this.getOwner());
         this.setState({
           status: counts.conflict > 0 ? "conflict" : "live",
           lastError: counts.conflict > 0 ? this.state.lastError : null,
@@ -714,7 +750,7 @@ export class SyncEngine {
       }
 
       const db = await ensureDbReady();
-      const currentUserId = this.getCurrentUserId?.() ?? null;
+      const currentUserId = this.getOwner()?.userId ?? null;
       let maxCursor = this.state.lastCursor;
       let needsFullRefresh = false;
       let outboxChangedInDelta = false;
@@ -754,19 +790,32 @@ export class SyncEngine {
       setSyncMetaValue(db, "last_synced_at", nowIso);
       await setStoredSyncCursor(latest);
 
-      const counts = getOutboxCounts(db);
+      const counts = getOutboxCounts(db, this.getOwner());
       this.setState({
         lastCursor: latest,
         lastSyncedAt: nowIso,
         pendingOutboxCount: counts.pending,
         conflictOutboxCount: counts.conflict,
+        heldOutboxCount: counts.heldForOthers,
         status: counts.conflict > 0 ? "conflict" : "live",
         lastError: counts.conflict > 0 ? this.state.lastError : null,
       });
     } catch (err) {
       if (isSqliteFullError(err)) {
-        await resetDatabaseForCloudSync().catch(() => {});
-        await this.bootstrapAndHydrate().catch(() => {});
+        try {
+          await resetDatabaseForCloudSync();
+          await setStoredSyncCursor(0);
+          this.setState({ lastCursor: 0, lastSyncedAt: null });
+          await this.bootstrapAndHydrate();
+        } catch (resetErr) {
+          this.setState({
+            status: "offline",
+            lastError: normalizeError(resetErr, {
+              fallback: "This phone's storage is full. Free up some space.",
+              context: "SyncEngine.storageFull",
+            }).userMessage,
+          });
+        }
         return;
       }
       if (!(err instanceof ApiError && err.status === 401)) {
@@ -933,7 +982,7 @@ export class SyncEngine {
       const res = applyRemoteSyncEvent(
         db,
         evt,
-        this.getCurrentUserId?.() ?? null,
+        this.getOwner()?.userId ?? null,
       );
       if (res.removedOutboxPayloads.length > 0) {
         const candidateUris = res.removedOutboxPayloads.flatMap((p) =>
@@ -941,7 +990,7 @@ export class SyncEngine {
         );
         this.cleanupUnreferencedLocalPhotos(db, candidateUris);
       }
-      const counts = getOutboxCounts(db);
+      const counts = getOutboxCounts(db, this.getOwner());
       const nextCursor = Math.max(this.state.lastCursor, Number(evt.cursor || 0));
       const nowIso = new Date().toISOString();
       await setStoredSyncCursor(nextCursor);
@@ -955,6 +1004,7 @@ export class SyncEngine {
           lastSyncedAt: nowIso,
           pendingOutboxCount: counts.pending,
           conflictOutboxCount: counts.conflict,
+          heldOutboxCount: counts.heldForOthers,
           status: counts.conflict > 0 ? "conflict" : "live",
           lastError: counts.conflict > 0 ? this.state.lastError : null,
         },

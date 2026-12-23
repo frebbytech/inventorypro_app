@@ -3,7 +3,7 @@ import { POST as reportConflictsPost } from "@/app/api/mobile/v1/sync/conflicts/
 import { GET as syncDeltaGet } from "@/app/api/mobile/v1/sync/delta/route";
 import db from "@/db/knex";
 import {
-  createJWT,
+  createUserSession,
   ensureAuthSchema,
   hashPassword,
   registerWorkspaceAccount,
@@ -69,21 +69,21 @@ describe("Web Sync Conflict Reporting, Auto-Restock Resolution & Mobile Cleanup"
       updated_at: nowIso,
     });
 
-    adminAToken = await createJWT({
+    adminAToken = await createUserSession({
       userId: adminAId,
       tenantId: tenantAId,
       tenantSlug: regA.tenant.slug,
       username: regA.user.username,
       role: "admin",
     });
-    memberAToken = await createJWT({
+    memberAToken = await createUserSession({
       userId: memberAId,
       tenantId: tenantAId,
       tenantSlug: regA.tenant.slug,
       username: `conf_cashier_a_${suffix}`,
       role: "member",
     });
-    adminBToken = await createJWT({
+    adminBToken = await createUserSession({
       userId: adminBId,
       tenantId: tenantBId,
       tenantSlug: regB.tenant.slug,

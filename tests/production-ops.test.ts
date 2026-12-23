@@ -2,16 +2,17 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { execFileSync, spawnSync } from "node:child_process";
-import { beforeAll, describe, expect, it } from "vitest";
+import { beforeAll, describe, expect, it, vi } from "vitest";
 import db from "@/db/knex";
 import { GET as getAppHealth } from "@/app/api/health/route";
 import { GET as getMobileHealth } from "@/app/api/mobile/v1/health/route";
 import {
   getProductionOpsSnapshot,
-  isPrivateOrLoopbackHost,
   revokeBoundPushDevice,
   sanitizeDatabaseTargetLabel,
 } from "@/lib/ops";
+import { isPrivateOrLoopbackHost } from "@/lib/network-hosts";
+import { assertProductionSettings } from "@/lib/startup-checks";
 import { ensureAuthSchema } from "@/lib/auth";
 import { getJwtSigningSecretBytes } from "@/lib/env-secrets";
 import { decrypt, encrypt } from "@/lib/encryption";
@@ -109,7 +110,10 @@ describe("Production Ops & Cloud Account Binding", () => {
     expect(isPrivateOrLoopbackHost("169.254.169.254")).toBe(true);
     expect(isPrivateOrLoopbackHost("10.0.0.5")).toBe(true);
     expect(isPrivateOrLoopbackHost("192.168.1.25")).toBe(true);
+    expect(isPrivateOrLoopbackHost("[::ffff:127.0.0.1]")).toBe(true);
+    expect(isPrivateOrLoopbackHost("fd00::1")).toBe(true);
     expect(isPrivateOrLoopbackHost("api.inventorypro.example.com")).toBe(false);
+    expect(isPrivateOrLoopbackHost("fcmail.example.com")).toBe(false);
   });
 
   it("enforces least-privilege GitHub workflow lockdown and verifies EAS environment config", () => {
@@ -240,45 +244,48 @@ describe("Production Ops & Cloud Account Binding", () => {
     }
   });
 
-  it("refuses static placeholder JWT and encryption fallbacks when NODE_ENV is production", () => {
-    const prevNodeEnv = process.env.NODE_ENV;
-    const prevJwt = process.env.JWT_SECRET;
-    const prevEnc = process.env.ENCRYPTION_KEY;
-    const prevSuperPwd = process.env.SUPER_ADMIN_PASSWORD;
-    const env = process.env as Record<string, string | undefined>;
-
+  it("refuses to run in production with missing or placeholder settings", () => {
     try {
-      env.NODE_ENV = "production";
-      env.JWT_SECRET = "inventorypro_default_jwt_secret_key_2026_change_in_prod";
-      env.ENCRYPTION_KEY = "replace-with-a-strong-random-secret";
-      env.SUPER_ADMIN_PASSWORD = "SuperAdmin123!";
+      vi.stubEnv("NODE_ENV", "production");
+      vi.stubEnv("SUPER_ADMIN_PASSWORD", "SuperAdmin123!");
+      expect(getConfiguredSuperAdminSeedPassword().password).toBeNull();
 
-      const seedStatus = getConfiguredSuperAdminSeedPassword();
-      expect(seedStatus.password).toBeNull();
-      expect(seedStatus.hasExplicitEnv).toBe(false);
-
-      const keyBytes1 = getJwtSigningSecretBytes();
-      const keyBytes2 = getJwtSigningSecretBytes();
-      const decoded1 = new TextDecoder().decode(keyBytes1);
-
-      expect(keyBytes1.byteLength).toBe(32);
-      expect(decoded1).not.toBe(
-        "inventorypro_default_jwt_secret_key_2026_change_in_prod",
+      vi.stubEnv("JWT_SECRET", "replace-with-a-strong-random-secret");
+      vi.stubEnv("ENCRYPTION_KEY", "replace-with-a-strong-random-secret");
+      vi.stubEnv("DATABASE_URL", "libsql://shop.example.com");
+      vi.stubEnv("DATABASE_AUTH_TOKEN", "");
+      expect(() => getJwtSigningSecretBytes()).toThrow(/JWT_SECRET/);
+      expect(() => encrypt("smtp-secret-value")).toThrow(/JWT_SECRET/);
+      // Both problems are named together, so they can be fixed in one go
+      expect(() => assertProductionSettings()).toThrow(
+        /JWT_SECRET[\s\S]*DATABASE_AUTH_TOKEN/,
       );
-      expect(Buffer.from(keyBytes1).equals(Buffer.from(keyBytes2))).toBe(true);
 
-      const ciphertext = encrypt("smtp-secret-value");
-      expect(ciphertext).toContain(":");
-      expect(decrypt(ciphertext)).toBe("smtp-secret-value");
+      vi.stubEnv("DATABASE_URL", "");
+      expect(() => assertProductionSettings()).toThrow(/DATABASE_URL/);
+
+      vi.stubEnv("JWT_SECRET", "a-long-random-value-for-this-test-only");
+      vi.stubEnv("DATABASE_URL", "./shop.db");
+      expect(() => assertProductionSettings()).not.toThrow();
+      expect(decrypt(encrypt("smtp-secret-value"))).toBe("smtp-secret-value");
+
+      vi.stubEnv("VERCEL", "1");
+      expect(() => assertProductionSettings()).toThrow(/local file/);
     } finally {
-      if (prevNodeEnv === undefined) delete env.NODE_ENV;
-      else env.NODE_ENV = prevNodeEnv;
-      if (prevJwt === undefined) delete env.JWT_SECRET;
-      else env.JWT_SECRET = prevJwt;
-      if (prevEnc === undefined) delete env.ENCRYPTION_KEY;
-      else env.ENCRYPTION_KEY = prevEnc;
-      if (prevSuperPwd === undefined) delete env.SUPER_ADMIN_PASSWORD;
-      else env.SUPER_ADMIN_PASSWORD = prevSuperPwd;
+      vi.unstubAllEnvs();
+    }
+  });
+
+  it("lets the desktop app run on its own local data and secret", () => {
+    try {
+      vi.stubEnv("NODE_ENV", "production");
+      vi.stubEnv("JWT_SECRET", "");
+      vi.stubEnv("DATABASE_URL", "");
+      vi.stubEnv("INVENTORYPRO_RUNTIME", "desktop");
+      vi.stubEnv("INVENTORYPRO_DESKTOP_SECRET", "secret-made-on-this-computer");
+      expect(() => assertProductionSettings()).not.toThrow();
+    } finally {
+      vi.unstubAllEnvs();
     }
   });
 
@@ -295,6 +302,18 @@ describe("Production Ops & Cloud Account Binding", () => {
 
       const beforeState = await getSuperAdminBootstrapState();
       expect(beforeState.bootstrapRequired).toBe(true);
+      expect(beforeState.claimAllowed).toBe(false);
+
+      // A public production site must never hand the platform to whoever asks first
+      const productionClaim = await claimInitialSuperAdmin({
+        username: "rootop",
+        email: "rootop@inventorypro.app",
+        password: "StrongOperatorPass#2026!",
+      });
+      expect(productionClaim.success).toBe(false);
+      expect(await db("super_admins").first("id")).toBeUndefined();
+
+      env.NODE_ENV = "test";
 
       const weakClaim = await claimInitialSuperAdmin({
         username: "rootop",

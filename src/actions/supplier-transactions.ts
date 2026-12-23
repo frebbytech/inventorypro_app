@@ -89,6 +89,9 @@ export async function createSupplierTransaction(
   try {
     const currentUser = await getCurrentUser();
     if (!currentUser?.id) return Result.fail("Unauthorized");
+    if (currentUser.role !== "admin") {
+      return Result.fail("Only an administrator can record supplier transactions.");
+    }
     const tenantId = currentUser.tenant_id || DEFAULT_TENANT_ID;
 
     if (!data.supplier_id) {
@@ -98,6 +101,18 @@ export async function createSupplierTransaction(
     if (!data.items || data.items.length === 0) {
       return Result.fail(
         "At least one product item is required for the transaction.",
+      );
+    }
+
+    const hasInvalidItem = data.items.some(
+      (item) =>
+        !Number.isInteger(Number(item.quantity)) ||
+        Number(item.quantity) <= 0 ||
+        !(Number(item.unit_price || 0) >= 0),
+    );
+    if (hasInvalidItem) {
+      return Result.fail(
+        "Each item needs a whole quantity above zero and a price of zero or more.",
       );
     }
 
@@ -268,6 +283,9 @@ export async function deleteSupplierTransaction(
   try {
     const currentUser = await getCurrentUser();
     if (!currentUser?.id) return Result.fail("Unauthorized");
+    if (currentUser.role !== "admin") {
+      return Result.fail("Only an administrator can delete supplier transactions.");
+    }
     const tenantId = currentUser.tenant_id || DEFAULT_TENANT_ID;
 
     const existing = await db("supplier_transactions")
@@ -284,6 +302,18 @@ export async function deleteSupplierTransaction(
       await trx("supplier_transactions")
         .where({ id, tenant_id: tenantId })
         .del();
+    });
+
+    await createAuditLog({
+      action: "delete",
+      entity_type: "supplier_transaction",
+      entity_id: id,
+      old_values: {
+        transactionNo: existing.transaction_no,
+        supplier_id: existing.supplier_id,
+        totalAmount: existing.total_amount,
+        amountPaid: existing.amount_paid,
+      },
     });
 
     revalidatePath("/admin/supplier");
