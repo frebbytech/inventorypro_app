@@ -5,7 +5,7 @@ import sharp from "sharp";
 import { NextRequest } from "next/server";
 import { POST as uploadPost } from "@/app/api/upload/route";
 import db from "@/db/knex";
-import { createJWT, ensureAuthSchema } from "@/lib/auth";
+import { createUserSession, ensureAuthSchema } from "@/lib/auth";
 import {
   getFirebaseStorageConfig,
   setFirebaseStorageUploaderForTests,
@@ -27,7 +27,7 @@ describe("Firebase Admin Storage Media Upload (/api/upload)", () => {
 
     expect(adminUser?.id).toBeTruthy();
 
-    bearerToken = await createJWT({
+    bearerToken = await createUserSession({
       userId: String(adminUser.id),
       username: String(adminUser.username || "admin"),
       role: adminUser.role === "member" ? "member" : "admin",

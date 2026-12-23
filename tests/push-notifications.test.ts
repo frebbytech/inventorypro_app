@@ -6,7 +6,7 @@ import {
 import { PATCH as businessSettingsPatch } from "@/app/api/mobile/v1/settings/business/route";
 import db from "@/db/knex";
 import {
-  createJWT,
+  createUserSession,
   ensureAuthSchema,
   registerWorkspaceAccount,
 } from "@/lib/auth";
@@ -68,21 +68,21 @@ describe("Mobile Push Notifications & Thermal Receipt Settings", () => {
       updated_at: nowIso,
     });
 
-    tokenA1 = await createJWT({
+    tokenA1 = await createUserSession({
       userId: userA1Id,
       tenantId: tenantAId,
       tenantSlug: regA.tenant.slug,
       username: regA.user.username,
       role: "admin",
     });
-    tokenA2 = await createJWT({
+    tokenA2 = await createUserSession({
       userId: userA2Id,
       tenantId: tenantAId,
       tenantSlug: regA.tenant.slug,
       username: `cashier_${suffix}`,
       role: "member",
     });
-    tokenB1 = await createJWT({
+    tokenB1 = await createUserSession({
       userId: regB.user.id,
       tenantId: tenantBId,
       tenantSlug: regB.tenant.slug,

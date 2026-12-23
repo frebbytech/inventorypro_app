@@ -5,7 +5,7 @@ import { POST as mobileSalesPost } from "@/app/api/mobile/v1/sales/route";
 import { POST as syncMergePost } from "@/app/api/mobile/v1/sync/merge/route";
 import db from "@/db/knex";
 import {
-  createJWT,
+  createUserSession,
   ensureAuthSchema,
   hashPassword,
   registerWorkspaceAccount,
@@ -61,7 +61,7 @@ describe("Member Sale Alerts Settings & Multi-Channel Admin Dispatch", () => {
       updated_at: nowIso,
     });
 
-    adminToken = await createJWT({
+    adminToken = await createUserSession({
       userId: adminId,
       tenantId,
       tenantSlug,
@@ -69,7 +69,7 @@ describe("Member Sale Alerts Settings & Multi-Channel Admin Dispatch", () => {
       role: "admin",
     });
 
-    memberToken = await createJWT({
+    memberToken = await createUserSession({
       userId: memberId,
       tenantId,
       tenantSlug,

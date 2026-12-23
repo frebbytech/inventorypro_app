@@ -11,6 +11,7 @@ import { ensureBaseTables } from "@/lib/base-schema";
 import { getJwtSigningSecretBytes } from "@/lib/env-secrets";
 
 const OTP_EXPIRY_MINUTES = 10;
+const CHALLENGE_TOKEN_AUDIENCE = "inventorypro:2fa";
 
 const globalForSecuritySchema = globalThis as typeof globalThis & {
   __inventoryProSecuritySchemaPromise?: Promise<void> | null;
@@ -128,6 +129,7 @@ export async function createTwoFactorChallengeToken(payload: {
     method: payload.method,
   })
     .setProtectedHeader({ alg: "HS256" })
+    .setAudience(CHALLENGE_TOKEN_AUDIENCE)
     .setIssuedAt()
     .setExpirationTime(`${OTP_EXPIRY_MINUTES}m`)
     .sign(getJwtSigningSecretBytes());
@@ -140,7 +142,10 @@ export async function verifyTwoFactorChallengeToken(token: string): Promise<{
   method: TwoFactorMethod;
 } | null> {
   try {
-    const { payload } = await jwtVerify(token, getJwtSigningSecretBytes());
+    const { payload } = await jwtVerify(token, getJwtSigningSecretBytes(), {
+      algorithms: ["HS256"],
+      audience: CHALLENGE_TOKEN_AUDIENCE,
+    });
     if (
       payload.purpose !== "2fa_challenge" ||
       typeof payload.userId !== "string" ||

@@ -13,11 +13,12 @@ import {
   getAuthSession,
   getBearerAuthSession,
   getWebSessionRejectionReason,
+  isStoredSessionToken,
   registerWorkspaceAccount,
 } from "@/lib/auth";
 import { ensureSecuritySchema } from "@/lib/security";
 import {
-  createSuperAdminJWT,
+  createSuperAdminSession,
   ensureSuperAdminSchema,
   SUPER_ADMIN_COOKIE_NAME,
 } from "@/lib/super-admin";
@@ -27,12 +28,19 @@ import { clearTestCookieJar, getTestCookieJar } from "./setup";
 async function authenticateAsRootSuperAdmin() {
   const admin = await db("super_admins").first("id", "username", "email");
   expect(admin).toBeTruthy();
-  const token = await createSuperAdminJWT({
+  const token = await createSuperAdminSession({
     superAdminId: String(admin.id),
     username: String(admin.username),
     email: String(admin.email),
   });
   getTestCookieJar().set(SUPER_ADMIN_COOKIE_NAME, token);
+}
+
+async function findSessionRow(tenantId: string, token: string) {
+  const rows = await db("user_sessions")
+    .where("tenant_id", tenantId)
+    .select("token", "is_active");
+  return rows.find((row) => isStoredSessionToken(row.token, token));
 }
 
 describe("Platform Access Mode Governance & Session Revocation", () => {
@@ -194,12 +202,8 @@ describe("Platform Access Mode Governance & Session Revocation", () => {
     expect(switchRes.success).toBe(true);
 
     // Web session row is deactivated while mobile remains active
-    const webRow = await db("user_sessions")
-      .where({ tenant_id: tenantId, token: webToken })
-      .first("is_active");
-    const mobRow = await db("user_sessions")
-      .where({ tenant_id: tenantId, token: mobileToken })
-      .first("is_active");
+    const webRow = await findSessionRow(tenantId, webToken);
+    const mobRow = await findSessionRow(tenantId, mobileToken);
     expect(Number(webRow?.is_active)).toBe(0);
     expect(Number(mobRow?.is_active)).toBe(1);
 
@@ -265,9 +269,7 @@ describe("Platform Access Mode Governance & Session Revocation", () => {
     });
     expect(switchRes.success).toBe(true);
 
-    const mobRow = await db("user_sessions")
-      .where({ tenant_id: tenantId, token: mobileToken })
-      .first("is_active");
+    const mobRow = await findSessionRow(tenantId, mobileToken);
     expect(Number(mobRow?.is_active)).toBe(0);
 
     // Mobile Bearer token is now rejected, while web session remains valid

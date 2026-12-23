@@ -28,10 +28,12 @@ import { Label } from "@/components/ui/label";
 
 interface SuperAdminLoginFormProps {
   bootstrapRequired?: boolean;
+  claimAllowed?: boolean;
 }
 
 export default function SuperAdminLoginForm({
   bootstrapRequired = false,
+  claimAllowed = false,
 }: SuperAdminLoginFormProps) {
   const router = useRouter();
   const { resolvedTheme, setTheme } = useTheme();
@@ -178,12 +180,16 @@ export default function SuperAdminLoginForm({
             </div>
             <h1 className="text-2xl font-semibold tracking-tight text-foreground">
               {bootstrapRequired
-                ? "Claim Super Admin Account"
+                ? claimAllowed
+                  ? "Claim Super Admin Account"
+                  : "Super Admin Setup Needed"
                 : "Super Admin Sign In"}
             </h1>
             <p className="text-sm text-muted-foreground">
               {bootstrapRequired
-                ? "No default operator password is active in production. Set your permanent Super Admin credentials once to lock platform control."
+                ? claimAllowed
+                  ? "Set your permanent Super Admin credentials once to lock platform control."
+                  : "Set SUPER_ADMIN_PASSWORD in the server settings, restart the server, then sign in here."
                 : "Manage business tenants, workspace status, and staff access across InventoryPro."}
             </p>
           </div>
@@ -198,7 +204,7 @@ export default function SuperAdminLoginForm({
             </div>
           )}
 
-          {bootstrapRequired ? (
+          {bootstrapRequired && !claimAllowed ? null : bootstrapRequired ? (
             <form onSubmit={handleClaimSubmit} className="space-y-4">
               <div className="space-y-1.5">
                 <Label htmlFor="claim-fullname">Operator Name</Label>

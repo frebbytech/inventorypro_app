@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import { SignJWT, jwtVerify } from "jose";
 import bcrypt from "bcryptjs";
 import { cookies } from "next/headers";
@@ -205,15 +206,29 @@ export async function verifyPassword(
   return bcrypt.compare(password, hash);
 }
 
-export async function createJWT(payload: {
+const SESSION_TOKEN_AUDIENCE = "inventorypro:session";
+const SESSION_LIFETIME_MS = 7 * 24 * 60 * 60 * 1000;
+/** Requests already in flight with the old cookie may finish after a renewal. */
+const RENEWED_SESSION_GRACE_MS = 60 * 1000;
+
+export interface SessionTokenPayload {
   userId: string;
   tenantId: string;
   tenantSlug?: string;
   username: string;
   role: "admin" | "member";
-}): Promise<string> {
-  return new SignJWT(payload)
+}
+
+export interface SessionDevice {
+  name?: string | null;
+  type?: string | null;
+  operatingSystem?: string | null;
+}
+
+async function createJWT(payload: SessionTokenPayload): Promise<string> {
+  return new SignJWT({ ...payload })
     .setProtectedHeader({ alg: "HS256" })
+    .setAudience(SESSION_TOKEN_AUDIENCE)
     .setJti(generateId("jti"))
     .setIssuedAt()
     .setExpirationTime("7d")
@@ -229,7 +244,21 @@ export async function verifyJWT(token: string): Promise<{
   exp?: number;
 } | null> {
   try {
-    const { payload } = await jwtVerify(token, getJwtSigningSecretBytes());
+    const { payload } = await jwtVerify(token, getJwtSigningSecretBytes(), {
+      algorithms: ["HS256"],
+    });
+    // Two-factor challenges and Super Admin tokens share the signing key, so a
+    // valid signature alone does not make a token a store session.
+    if (payload.purpose !== undefined || payload.scope !== undefined) {
+      return null;
+    }
+    // Sessions issued before audiences were added carry none.
+    if (payload.aud !== undefined && payload.aud !== SESSION_TOKEN_AUDIENCE) {
+      return null;
+    }
+    if (typeof payload.userId !== "string" || !payload.userId) {
+      return null;
+    }
     return payload as unknown as {
       userId: string;
       tenantId?: string;
@@ -259,19 +288,102 @@ export async function removeAuthCookie() {
   cookieStore.delete(COOKIE_NAME);
 }
 
+function hashSessionToken(token: string): string {
+  return `sha256:${createHash("sha256").update(token).digest("hex")}`;
+}
+
+/** Rows written before tokens were hashed hold the raw token until they expire. */
+function storedTokenForms(token: string): string[] {
+  return [hashSessionToken(token), token];
+}
+
+export function isStoredSessionToken(stored: unknown, token: string): boolean {
+  return typeof stored === "string" && storedTokenForms(token).includes(stored);
+}
+
+/** Sign a session token and record it. A token without a record is refused. */
+export async function createUserSession(
+  payload: SessionTokenPayload,
+  device: SessionDevice = {},
+): Promise<string> {
+  const token = await createJWT(payload);
+  const now = Date.now();
+  const nowIso = new Date(now).toISOString();
+
+  await db("user_sessions")
+    .where("user_id", payload.userId)
+    .andWhere("expires_at", "<", nowIso)
+    .del();
+
+  await db("user_sessions").insert({
+    id: generateId(),
+    tenant_id: payload.tenantId,
+    user_id: payload.userId,
+    token: hashSessionToken(token),
+    device_name: device.name || "Web Browser",
+    device_type: device.type || "web",
+    operating_system: device.operatingSystem || "Web",
+    is_active: 1,
+    last_activity_at: nowIso,
+    expires_at: new Date(now + SESSION_LIFETIME_MS).toISOString(),
+  });
+
+  return token;
+}
+
+/** Replace one session with a fresh one, leaving the user's other devices alone. */
+export async function renewUserSession(
+  currentToken: string,
+  payload: SessionTokenPayload,
+): Promise<{ token: string; expiresAt: number }> {
+  const token = await createUserSession(payload);
+  await db("user_sessions")
+    .where("user_id", payload.userId)
+    .whereIn("token", storedTokenForms(currentToken))
+    .update({
+      expires_at: new Date(Date.now() + RENEWED_SESSION_GRACE_MS).toISOString(),
+    });
+  return { token, expiresAt: Date.now() + SESSION_LIFETIME_MS };
+}
+
+export async function revokeSessionToken(
+  userId: string,
+  token: string,
+): Promise<void> {
+  await db("user_sessions")
+    .where("user_id", userId)
+    .whereIn("token", storedTokenForms(token))
+    .update({ is_active: 0 });
+}
+
+/** End a user's sessions, optionally keeping the one that asked for it. */
+export async function revokeUserSessions(
+  userId: string,
+  options: { exceptToken?: string | null } = {},
+): Promise<number> {
+  const query = db("user_sessions").where({ user_id: userId, is_active: 1 });
+  if (options.exceptToken) {
+    query.whereNotIn("token", storedTokenForms(options.exceptToken));
+  }
+  return Number(await query.update({ is_active: 0 }));
+}
+
+export async function getSessionCookieToken(): Promise<string | null> {
+  const cookieStore = await cookies();
+  return cookieStore.get(COOKIE_NAME)?.value || null;
+}
+
+/** Database errors propagate: an unverifiable session must not count as valid. */
 async function isSessionTokenActiveInDb(
   userId: string,
   token: string,
 ): Promise<boolean> {
   const sessionRow = await db("user_sessions")
-    .where({ user_id: userId, token })
-    .first("id", "is_active", "expires_at")
-    .catch(() => null);
+    .where("user_id", userId)
+    .whereIn("token", storedTokenForms(token))
+    .first("id", "is_active", "expires_at");
 
-  if (!sessionRow) {
-    return true;
-  }
-  if (Number(sessionRow.is_active) === 0) {
+  if (!sessionRow || Number(sessionRow.is_active) !== 1) {
     return false;
   }
   if (
@@ -432,13 +544,6 @@ export function extractTokenFromRequest(req: Request): string | null {
   if (authHeader?.toLowerCase().startsWith("bearer ")) {
     const token = authHeader.slice(7).trim();
     if (token) return token;
-  }
-  try {
-    const url = new URL(req.url);
-    const queryToken = url.searchParams.get("token");
-    if (queryToken?.trim()) return queryToken.trim();
-  } catch {
-    // ignore malformed URL
   }
   return null;
 }

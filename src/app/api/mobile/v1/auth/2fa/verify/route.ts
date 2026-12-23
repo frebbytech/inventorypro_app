@@ -1,6 +1,6 @@
 import { NextResponse } from "next/server";
 import db from "@/db/knex";
-import { createJWT } from "@/lib/auth";
+import { createUserSession } from "@/lib/auth";
 import {
   ensureSecuritySchema,
   hashOtpCode,
@@ -17,7 +17,6 @@ import {
   mapSessionUserToMobile,
   sanitizeMobileServerError,
 } from "@/lib/mobile-api";
-import { generateId } from "@/utils/generator";
 
 export const dynamic = "force-dynamic";
 
@@ -145,36 +144,14 @@ export async function POST(req: Request) {
       last_login_at: nowIso,
     });
 
-    const token = await createJWT({
-      userId: user.id,
-      tenantId,
-      tenantSlug,
-      username: user.username,
-      role,
-    });
-
-    await db("user_sessions")
-      .where("user_id", user.id)
-      .andWhere((qb) => {
-        qb.where("expires_at", "<", nowIso).orWhere("is_active", 0);
-      })
-      .del()
-      .catch(() => {});
-
-    await db("user_sessions")
-      .insert({
-        id: generateId(),
-        tenant_id: tenantId,
-        user_id: user.id,
-        token,
-        device_name: body.deviceName || "InventoryPro Mobile",
-        device_type: body.deviceType || "mobile",
-        operating_system: body.operatingSystem || "Mobile App",
-        is_active: 1,
-        last_activity_at: nowIso,
-        expires_at: expiresAt,
-      })
-      .catch(() => {});
+    const token = await createUserSession(
+      { userId: user.id, tenantId, tenantSlug, username: user.username, role },
+      {
+        name: body.deviceName || "InventoryPro Mobile",
+        type: body.deviceType || "mobile",
+        operatingSystem: body.operatingSystem || "Mobile App",
+      },
+    );
 
     const sessionUser = {
       id: user.id,

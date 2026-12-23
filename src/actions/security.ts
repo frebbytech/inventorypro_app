@@ -6,7 +6,7 @@ import db from "@/db/knex";
 import { createActivityLog } from "@/actions/activity-logs";
 import { createAuditLog } from "@/actions/audit-logs";
 import { getCurrentUser } from "@/actions/_actions";
-import { createJWT, setAuthCookie } from "@/lib/auth";
+import { createUserSession, setAuthCookie } from "@/lib/auth";
 import { DEFAULT_TENANT_ID, DEFAULT_TENANT_SLUG } from "@/lib/tenant";
 import { emitSyncEvent } from "@/lib/sync-bus";
 import {
@@ -487,7 +487,7 @@ export async function verifyTwoFactorLogin(input: {
       last_login_at: nowIso,
     });
 
-    const token = await createJWT({
+    const token = await createUserSession({
       userId: user.id,
       tenantId,
       tenantSlug,
@@ -496,29 +496,6 @@ export async function verifyTwoFactorLogin(input: {
     });
 
     await setAuthCookie(token);
-
-    await db("user_sessions")
-      .where("user_id", user.id)
-      .andWhere((qb) => {
-        qb.where("expires_at", "<", nowIso).orWhere("is_active", 0);
-      })
-      .del()
-      .catch(() => {});
-
-    await db("user_sessions")
-      .insert({
-        id: generateId(),
-        tenant_id: tenantId,
-        user_id: user.id,
-        token,
-        device_name: "Web Browser",
-        device_type: "web",
-        operating_system: "Web",
-        is_active: 1,
-        last_activity_at: nowIso,
-        expires_at: new Date(Date.now() + 7 * 24 * 60 * 60 * 1000).toISOString(),
-      })
-      .catch(() => {});
 
     await createActivityLog({
       activity_type: "user_login",

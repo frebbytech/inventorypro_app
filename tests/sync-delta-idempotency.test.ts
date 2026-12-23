@@ -3,7 +3,7 @@ import { GET as syncDeltaGet } from "@/app/api/mobile/v1/sync/delta/route";
 import { POST as syncMergePost } from "@/app/api/mobile/v1/sync/merge/route";
 import db from "@/db/knex";
 import {
-  createJWT,
+  createUserSession,
   ensureAuthSchema,
   hashPassword,
   registerWorkspaceAccount,
@@ -62,21 +62,21 @@ describe("Incremental Delta Sync, Role Scoping & Offline Merge", () => {
       updated_at: new Date().toISOString(),
     });
 
-    adminAToken = await createJWT({
+    adminAToken = await createUserSession({
       userId: adminAUserId,
       tenantId: tenantAId,
       tenantSlug: regA.tenant.slug,
       username: regA.user.username,
       role: "admin",
     });
-    memberAToken = await createJWT({
+    memberAToken = await createUserSession({
       userId: memberAUserId,
       tenantId: tenantAId,
       tenantSlug: regA.tenant.slug,
       username: `cashier_a_${suffix}`,
       role: "member",
     });
-    adminBToken = await createJWT({
+    adminBToken = await createUserSession({
       userId: regB.user.id,
       tenantId: tenantBId,
       tenantSlug: regB.tenant.slug,
@@ -294,7 +294,7 @@ describe("Incremental Delta Sync, Role Scoping & Offline Merge", () => {
       email: `pruned_${suffix}@example.com`,
       password: "Password123!",
     });
-    const token = await createJWT({
+    const token = await createUserSession({
       userId: reg.user.id,
       tenantId: reg.tenant.id,
       tenantSlug: reg.tenant.slug,

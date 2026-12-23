@@ -62,9 +62,8 @@ export default async function proxy(request: NextRequest) {
     }
 
     if (pathname === "/super-admin/login") {
-      if (superSession) {
-        return NextResponse.redirect(new URL("/super-admin", request.url));
-      }
+      // The page checks the session record. Redirecting on the token alone would
+      // loop when the session was revoked.
       return NextResponse.next();
     }
 
@@ -92,7 +91,11 @@ export default async function proxy(request: NextRequest) {
   if (token) {
     try {
       const { payload } = await jwtVerify(token, getJwtSigningSecretBytes());
-      if (payload?.scope !== "super_admin" && typeof payload?.userId === "string") {
+      if (
+        payload?.scope === undefined &&
+        payload?.purpose === undefined &&
+        typeof payload?.userId === "string"
+      ) {
         session = payload as unknown as {
           userId: string;
           tenantId?: string;

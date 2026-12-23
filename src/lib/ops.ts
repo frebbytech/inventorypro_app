@@ -378,7 +378,7 @@ export async function getProductionOpsSnapshot(): Promise<ProductionOpsSnapshot>
             : hasClaimedSuperAdmin
               ? "Claimed Super Admin operator credential active in database."
               : process.env.NODE_ENV === "production"
-                ? "Unset — claim first-run setup at /super-admin/login or set SUPER_ADMIN_PASSWORD."
+                ? "Unset — set SUPER_ADMIN_PASSWORD and restart to create the operator account."
                 : "Using default dev seed password; configure a private operator password before production.",
     },
     {

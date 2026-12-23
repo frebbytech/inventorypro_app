@@ -295,6 +295,18 @@ describe("Production Ops & Cloud Account Binding", () => {
 
       const beforeState = await getSuperAdminBootstrapState();
       expect(beforeState.bootstrapRequired).toBe(true);
+      expect(beforeState.claimAllowed).toBe(false);
+
+      // A public production site must never hand the platform to whoever asks first
+      const productionClaim = await claimInitialSuperAdmin({
+        username: "rootop",
+        email: "rootop@inventorypro.app",
+        password: "StrongOperatorPass#2026!",
+      });
+      expect(productionClaim.success).toBe(false);
+      expect(await db("super_admins").first("id")).toBeUndefined();
+
+      env.NODE_ENV = "test";
 
       const weakClaim = await claimInitialSuperAdmin({
         username: "rootop",
