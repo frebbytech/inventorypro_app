@@ -20,6 +20,10 @@ import {
 import { currencyFormatter } from "@/config/formatter";
 import { cn } from "@/lib/utils";
 import { checkRole } from "@/utils/roles";
+import { ReverseSaleDialog } from "@/components/summary/ReverseSaleDialog";
+import db from "@/db/knex";
+import { getAuthSession } from "@/lib/auth";
+import { getStorePermissions } from "@/lib/store-permissions";
 
 /* -------------------------------------------------------------------------- */
 /*  Helpers (module scope)                                                    */
@@ -39,6 +43,19 @@ const capitalize = (text?: string | null) =>
 
 function isCompleted(status?: string | null) {
   return !status || status.toLowerCase() === "completed";
+}
+
+/** The refund or cancellation of a sale, and whether this employee may make one. */
+async function getReversalInfo(saleId: string) {
+  const session = await getAuthSession();
+  if (!session) return { reversal: null, canRefund: false };
+  const [reversal, permissions] = await Promise.all([
+    db("refunds")
+      .where({ sale_id: saleId, tenant_id: session.tenant_id })
+      .first("kind", "reason", "user_name", "restocked", "created_at"),
+    getStorePermissions(db, session.tenant_id, session.role),
+  ]);
+  return { reversal, canRefund: permissions.canRefund };
 }
 
 function Detail({ label, children }: { label: string; children: ReactNode }) {
@@ -71,9 +88,10 @@ export default async function SalesDetailsPage({ salesId }: { salesId: string })
 
   if (!salesId) redirect(backHref);
 
-  const [saleResult, itemsResult] = await Promise.all([
+  const [saleResult, itemsResult, { reversal, canRefund }] = await Promise.all([
     getCustomerSale(salesId),
     getSalesItemsBySalesId(salesId),
+    getReversalInfo(salesId),
   ]);
 
   if (!saleResult.success || !saleResult.data) {
@@ -115,7 +133,28 @@ export default async function SalesDetailsPage({ salesId }: { salesId: string })
             </Link>
           </Button>
           <Heading title="Sale details" description="A full breakdown of this transaction." />
+          {completed && canRefund && (
+            <div className="ml-auto">
+              <ReverseSaleDialog saleId={salesId} />
+            </div>
+          )}
         </header>
+
+        {reversal && (
+          <section className="rounded-xl border bg-card p-5 text-sm sm:p-6">
+            <h2 className="text-base font-semibold tracking-tight">
+              {reversal.kind === "cancelled" ? "Cancelled" : "Refunded"} by{" "}
+              {reversal.user_name}
+            </h2>
+            <p className="mt-1 text-muted-foreground">
+              {formatDate(reversal.created_at)}.{" "}
+              {reversal.restocked
+                ? "The items went back into stock."
+                : "The items did not go back into stock."}
+            </p>
+            <p className="mt-3">Reason: {reversal.reason}</p>
+          </section>
+        )}
 
         {/* Sale summary */}
         <section className="rounded-xl border bg-card">

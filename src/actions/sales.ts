@@ -16,12 +16,12 @@ import { currencyFormatter } from "@/config/formatter";
 import { getCurrentUser } from "./_actions";
 import { checkRole } from "@/utils/roles";
 import { revalidatePath } from "next/cache";
-import { createAuditLog } from "./audit-logs";
-import { createActivityLog } from "./activity-logs";
-import { createNotification } from "./notifications";
+import { HttpStatusError } from "@/lib/mobile-error";
+import { reverseSale } from "@/lib/reverse-sale";
+import { createActivityLog } from "@/lib/activity-log";
+import { createNotification } from "@/lib/notifications";
 import { DEFAULT_TENANT_ID } from "@/lib/tenant";
 import {
-  emitSyncEvent,
   publishSyncEvent,
   runWithIdempotency,
 } from "@/lib/sync-bus";
@@ -122,17 +122,6 @@ async function announceSale(
       console.error("Failed to create stock notification:", e);
     }
   }
-
-  await createAuditLog({
-    entity_type: "sale",
-    entity_id: salesId,
-    action: "create",
-    new_values: {
-      total_amount: totalAmount,
-      payment_mode: paymentMode,
-      item_count: salesItems.length,
-    },
-  });
 
   await createActivityLog({
     activity_type: "sale_created",
@@ -287,76 +276,50 @@ export async function createProductSales(
 // 3. Delete Sale (tenant-scoped)
 // ──────────────────────────────────────────────────────────────
 
-export async function removeProductSales(
-  id: string,
-): Promise<Result<{ success: true }>> {
+/** Undo a sale that should not count. The sale, its items and the reason stay on record. */
+export async function reverseProductSale(input: {
+  saleId: string;
+  kind: "refunded" | "cancelled";
+  reason: string;
+  restock: boolean;
+}): Promise<Result<{ success: true }>> {
   try {
     const currentUser = await getCurrentUser();
-    const userId = currentUser?.id;
-    if (!userId) return Result.fail("Unauthorized");
-    if (currentUser.role !== "admin") return Result.fail("Not authorized");
-    const tenantId = currentUser.tenant_id || DEFAULT_TENANT_ID;
-
-    const sale = await db("sales").where({ id, tenant_id: tenantId }).first();
-    if (!sale) {
-      return Result.fail("Sale not found");
+    if (!currentUser?.id) return Result.fail("Unauthorized");
+    const reason = String(input.reason ?? "").trim();
+    if (!reason) return Result.fail("Enter a reason.");
+    if (!["refunded", "cancelled"].includes(input.kind)) {
+      return Result.fail("Choose to refund or cancel the sale.");
     }
 
-    const deletedCount = await db("sales")
-      .where({ id, tenant_id: tenantId })
-      .del();
-    if (deletedCount === 0) {
-      return Result.fail("Sale not found");
-    }
-
-    await createAuditLog({
-      entity_type: "sale",
-      entity_id: id,
-      action: "delete",
-      old_values: {
-        customer_id: sale.customer_id,
-        total_amount: sale.total_amount,
-        date: sale.date,
-      },
-    });
+    const events = await db.transaction((trx) =>
+      reverseSale(trx, {
+        tenantId: currentUser.tenant_id || DEFAULT_TENANT_ID,
+        saleId: String(input.saleId),
+        kind: input.kind,
+        reason: reason.slice(0, 500),
+        restock: Boolean(input.restock),
+        actor: currentUser,
+      }),
+    );
+    for (const event of events) publishSyncEvent(event);
 
     await createActivityLog({
-      activity_type: "sale_deleted",
-      title: `Sale ${id} deleted`,
-      description: "Sale record removed",
-      metadata: { sale_id: id },
-    });
-
-    try {
-      await createNotification({
-        user_id: userId,
-        type: "sale",
-        title: `Sale #${id.slice(0, 8)} Deleted`,
-        message: `The sale record was permanently removed.`,
-        reference_type: "sale_deleted",
-        reference_id: id,
-      });
-    } catch (notifError) {
-      console.error(
-        "Failed to create notification for sale deletion:",
-        notifError,
-      );
-    }
+      activity_type: `sale_${input.kind}`,
+      title: `Sale ${input.saleId} ${input.kind}`,
+      description: reason,
+      metadata: { sale_id: input.saleId },
+    }).catch((error) => console.error("Failed to log the refund:", error));
 
     revalidatePath("/sales");
     revalidatePath("/admin/sales");
-    await emitSyncEvent({
-      tenantId,
-      entityType: "sale",
-      entityId: id,
-      action: "delete",
-      actorUserId: userId,
-    });
-
     return Result.ok({ success: true });
   } catch (error: any) {
-    console.error("Failed to delete sale:", error);
-    return Result.fail(error?.message || "Failed to delete sale");
+    if (!(error instanceof HttpStatusError)) {
+      console.error("Failed to refund or cancel sale:", error);
+      return Result.fail("The sale could not be changed. Try again.");
+    }
+    return Result.fail(error.message);
   }
 }
 

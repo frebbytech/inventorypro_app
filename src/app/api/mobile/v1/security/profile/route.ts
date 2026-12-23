@@ -1,6 +1,6 @@
 import { NextResponse } from "next/server";
 import db from "@/db/knex";
-import { createAuditLog } from "@/actions/audit-logs";
+import { createAuditLog } from "@/lib/audit";
 import { emitSyncEvent } from "@/lib/sync-bus";
 import {
   getUserTwoFactorFlags,

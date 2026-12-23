@@ -1,0 +1,3 @@
+# Test values and the public Firebase web key, no secrets.
+9aa9f3b9b18470f3e06630a749765d2f507d3252:tests/production-ops.test.ts:generic-api-key:178
+5d59e5085f03840b976b52435d2681aef711c4bc:firebase-applet-config.json:gcp-api-key:4

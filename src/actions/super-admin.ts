@@ -17,7 +17,7 @@ import {
 } from "@/lib/tenant";
 import {
   createSuperAdminSession,
-  ensureSuperAdminSchema,
+  ensureRootSuperAdmin,
   getConfiguredSuperAdminSeedPassword,
   getPlatformMobileConfig,
   getSuperAdminSession,
@@ -50,6 +50,13 @@ import type {
   TenantSummaryItem,
 } from "@/types/super-admin";
 import { generateId } from "@/utils/generator";
+import { recordSecurityEvent } from "@/lib/audit";
+import { getPasswordProblem } from "@/lib/password-policy";
+import { alertNewAdmin } from "@/lib/security-alerts";
+import { clearSignInFailures } from "@/lib/sign-in";
+
+/** Events of the platform itself belong to no store, so no store sees them. */
+const PLATFORM_AUDIT_TENANT_ID = "platform";
 
 async function requireSuperAdmin(): Promise<SuperAdminSession> {
   const session = await getSuperAdminSession();
@@ -57,6 +64,24 @@ async function requireSuperAdmin(): Promise<SuperAdminSession> {
     throw new Error("Super Admin authentication required.");
   }
   return session;
+}
+
+/** Kept with the store it concerns, so that the store's own admins can see it too. */
+function recordSuperAdminAction(
+  admin: SuperAdminSession,
+  input: {
+    event: string;
+    tenantId: string;
+    subjectId: string;
+    action?: "create" | "update" | "delete";
+    details?: Record<string, unknown>;
+  },
+): Promise<void> {
+  return recordSecurityEvent({
+    ...input,
+    action: input.action ?? "update",
+    details: { ...input.details, superAdmin: admin.username },
+  });
 }
 
 export async function claimInitialSuperAdmin(input: {
@@ -78,7 +103,7 @@ export async function claimInitialSuperAdmin(input: {
         "Set SUPER_ADMIN_PASSWORD in the server settings and restart to create the Super Admin account.",
       );
     }
-    await ensureSuperAdminSchema();
+    await ensureRootSuperAdmin();
 
     const { hasExplicitEnv } = getConfiguredSuperAdminSeedPassword();
     if (hasExplicitEnv) {
@@ -165,7 +190,7 @@ export async function loginSuperAdmin(input: {
   }>
 > {
   try {
-    await ensureSuperAdminSchema();
+    await ensureRootSuperAdmin();
 
     const identifier = input.identifier.trim().toLowerCase();
     const password = input.password;
@@ -182,22 +207,33 @@ export async function loginSuperAdmin(input: {
     const { attemptId, blocked } = await registerSuperAdminLoginAttempt(
       admin?.id ? String(admin.id) : identifier,
     );
+    const recordSignIn = (event: string) =>
+      recordSecurityEvent({
+        event,
+        tenantId: PLATFORM_AUDIT_TENANT_ID,
+        subjectId: admin?.id ? String(admin.id) : "unknown",
+        details: { superAdmin: admin?.username ?? null },
+      });
     if (blocked) {
+      await recordSignIn("super_admin_sign_in_blocked");
       return Result.fail(
         "Too many failed sign-in attempts. Please wait 15 minutes and try again.",
       );
     }
 
     if (!admin?.password_hash) {
+      await recordSignIn("super_admin_sign_in_failed");
       return Result.fail("Invalid Super Admin credentials.");
     }
 
     const valid = await verifyPassword(password, String(admin.password_hash));
     if (!valid) {
+      await recordSignIn("super_admin_sign_in_failed");
       return Result.fail("Invalid Super Admin credentials.");
     }
 
     await markSuperAdminLoginSucceeded(attemptId);
+    await recordSignIn("super_admin_signed_in");
 
     const nowIso = new Date().toISOString();
     await db("super_admins")
@@ -220,7 +256,7 @@ export async function loginSuperAdmin(input: {
     });
   } catch (error: any) {
     console.error("Super Admin login failed:", error);
-    return Result.fail(error?.message || "Super Admin authentication failed.");
+    return Result.fail("Super Admin sign-in is temporarily unavailable. Please try again.");
   }
 }
 
@@ -262,6 +298,12 @@ export async function updatePlatformMobileServerUrl(
   try {
     const session = await requireSuperAdmin();
     const updated = await setPlatformMobileServerUrl(serverUrl, session.id);
+    await recordSuperAdminAction(session, {
+      event: "phone_server_address_changed",
+      tenantId: PLATFORM_AUDIT_TENANT_ID,
+      subjectId: "mobile_server_url",
+      details: { serverUrl },
+    });
     revalidatePath("/super-admin");
     revalidatePath("/super-admin/tenants");
     return Result.ok(updated);
@@ -308,11 +350,11 @@ async function fetchTenantAggregateRows(): Promise<TenantSummaryItem[]> {
       db("sales")
         .select("tenant_id")
         .count("id as sales_count")
-        .sum({
-          sales_revenue: db.raw(
-            "CASE WHEN status = 'completed' THEN COALESCE(total_amount, 0) ELSE 0 END",
+        .select(
+          db.raw(
+            "SUM(CASE WHEN status = 'completed' THEN total_amount_pesewas ELSE 0 END) / 100.0 AS sales_revenue",
           ),
-        })
+        )
         .max("created_at as max_sale_at")
         .groupBy("tenant_id")
         .catch(() => []),
@@ -541,7 +583,7 @@ export async function createTenantBySuperAdmin(input: {
   ownerPassword: string;
 }): Promise<Result<{ tenantId: string; slug: string }>> {
   try {
-    await requireSuperAdmin();
+    const admin = await requireSuperAdmin();
 
     if (
       input.accessMode !== undefined &&
@@ -566,6 +608,14 @@ export async function createTenantBySuperAdmin(input: {
       accessMode: input.accessMode,
     });
 
+    await recordSuperAdminAction(admin, {
+      event: "store_created",
+      tenantId: tenant.id,
+      subjectId: tenant.id,
+      action: "create",
+      details: { name: tenant.name, slug: tenant.slug, owner: input.ownerUsername },
+    });
+
     revalidatePath("/super-admin");
     revalidatePath("/super-admin/tenants");
 
@@ -587,7 +637,7 @@ export async function updateTenantBySuperAdmin(input: {
   accessMode?: TenantAccessMode;
 }): Promise<Result<{ success: true }>> {
   try {
-    await requireSuperAdmin();
+    const admin = await requireSuperAdmin();
 
     const existing = await db("tenants").where("id", input.tenantId).first();
     if (!existing) {
@@ -684,6 +734,13 @@ export async function updateTenantBySuperAdmin(input: {
       throw err;
     }
 
+    await recordSuperAdminAction(admin, {
+      event: "store_updated",
+      tenantId: input.tenantId,
+      subjectId: input.tenantId,
+      details: { ...input },
+    });
+
     if (tenantUpdates.status !== "suspended") {
       await emitSyncEvent({
         tenantId: input.tenantId,
@@ -703,6 +760,7 @@ export async function updateTenantBySuperAdmin(input: {
   }
 }
 
+/** The audit log is left out: it cannot be deleted, also not with its store. */
 const TENANT_DELETE_ORDER = [
   "sale_items",
   "order_items",
@@ -719,8 +777,8 @@ const TENANT_DELETE_ORDER = [
   "user_sessions",
   "notifications",
   "broadcast_messages",
-  "audit_logs",
   "activity_logs",
+  "refunds",
   "daily_sales_reports",
   "eod_dispatch_locks",
   "api_settings",
@@ -734,7 +792,7 @@ export async function deleteTenantBySuperAdmin(
   tenantId: string,
 ): Promise<Result<{ success: true }>> {
   try {
-    await requireSuperAdmin();
+    const admin = await requireSuperAdmin();
 
     if (tenantId === DEFAULT_TENANT_ID) {
       return Result.fail("The primary system workspace cannot be deleted.");
@@ -760,6 +818,18 @@ export async function deleteTenantBySuperAdmin(
       await trx.rollback();
       throw err;
     }
+
+    console.warn("[security] A store was deleted.", {
+      tenantId,
+      superAdminId: admin.id,
+    });
+    await recordSuperAdminAction(admin, {
+      event: "store_deleted",
+      tenantId,
+      subjectId: tenantId,
+      action: "delete",
+      details: { name: existing.name, slug: existing.slug },
+    });
 
     revalidatePath("/super-admin");
     revalidatePath("/super-admin/tenants");
@@ -876,7 +946,7 @@ export async function createTenantMemberBySuperAdmin(input: {
   twoFactorMethod?: "email" | "sms";
 }): Promise<Result<{ id: string }>> {
   try {
-    await requireSuperAdmin();
+    const admin = await requireSuperAdmin();
 
     const tenant = await db("tenants").where("id", input.tenantId).first();
     if (!tenant) {
@@ -895,9 +965,8 @@ export async function createTenantMemberBySuperAdmin(input: {
         "Username, email, first name, last name, and password are required.",
       );
     }
-    if (password.length < 6) {
-      return Result.fail("Password must be at least 6 characters long.");
-    }
+    const passwordProblem = getPasswordProblem(password, { username, email });
+    if (passwordProblem) return Result.fail(passwordProblem);
 
     const twoFactorEnabled = Boolean(input.twoFactorEnabled);
     const twoFactorMethod = input.twoFactorMethod === "sms" ? "sms" : "email";
@@ -961,6 +1030,22 @@ export async function createTenantMemberBySuperAdmin(input: {
         .catch(() => {});
     }
 
+    await recordSuperAdminAction(admin, {
+      event: "member_created",
+      tenantId: input.tenantId,
+      subjectId: memberId,
+      action: "create",
+      details: { member: username, role: input.role },
+    });
+    if (input.role === "admin") {
+      await alertNewAdmin({
+        tenantId: input.tenantId,
+        userId: memberId,
+        username,
+        addedBy: "The Super Admin",
+      });
+    }
+
     await emitSyncEvent({
       tenantId: input.tenantId,
       entityType: "employee",
@@ -992,7 +1077,7 @@ export async function updateTenantMemberBySuperAdmin(input: {
   unlockAccount?: boolean;
 }): Promise<Result<{ success: true }>> {
   try {
-    await requireSuperAdmin();
+    const admin = await requireSuperAdmin();
 
     const target = await db("users")
       .where({ id: input.userId, tenant_id: input.tenantId })
@@ -1107,6 +1192,22 @@ export async function updateTenantMemberBySuperAdmin(input: {
         .catch(() => {});
     }
 
+    if (input.unlockAccount) await clearSignInFailures(input.userId);
+    await recordSuperAdminAction(admin, {
+      event: "member_updated",
+      tenantId: input.tenantId,
+      subjectId: input.userId,
+      details: { member: target.username, changes: updates },
+    });
+    if (updates.role === "admin") {
+      await alertNewAdmin({
+        tenantId: input.tenantId,
+        userId: input.userId,
+        username: String(updates.username ?? target.username),
+        addedBy: "The Super Admin",
+      });
+    }
+
     await emitSyncEvent({
       tenantId: input.tenantId,
       entityType: "employee",
@@ -1129,18 +1230,16 @@ export async function resetTenantMemberPasswordBySuperAdmin(input: {
   newPassword: string;
 }): Promise<Result<{ success: true }>> {
   try {
-    await requireSuperAdmin();
-
-    if (!input.newPassword || input.newPassword.length < 6) {
-      return Result.fail("New password must be at least 6 characters long.");
-    }
+    const admin = await requireSuperAdmin();
 
     const target = await db("users")
       .where({ id: input.userId, tenant_id: input.tenantId })
-      .first("id");
+      .first("id", "username", "email");
     if (!target) {
       return Result.fail("Member not found in this tenant.");
     }
+    const passwordProblem = getPasswordProblem(input.newPassword ?? "", target);
+    if (passwordProblem) return Result.fail(passwordProblem);
 
     const pwdHash = await hashPassword(input.newPassword);
     const nowIso = new Date().toISOString();
@@ -1158,6 +1257,13 @@ export async function resetTenantMemberPasswordBySuperAdmin(input: {
       .where({ user_id: input.userId, tenant_id: input.tenantId })
       .update({ is_active: 0 })
       .catch(() => {});
+    await clearSignInFailures(input.userId);
+    await recordSuperAdminAction(admin, {
+      event: "member_password_reset",
+      tenantId: input.tenantId,
+      subjectId: input.userId,
+      details: { member: target.username },
+    });
 
     revalidatePath(`/super-admin/tenants/${input.tenantId}`);
 
@@ -1172,7 +1278,7 @@ export async function revokeTenantMemberSessionsBySuperAdmin(input: {
   userId: string;
 }): Promise<Result<{ revokedCount: number }>> {
   try {
-    await requireSuperAdmin();
+    const admin = await requireSuperAdmin();
 
     const target = await db("users")
       .where({ id: input.userId, tenant_id: input.tenantId })
@@ -1184,6 +1290,11 @@ export async function revokeTenantMemberSessionsBySuperAdmin(input: {
     const revokedCount = await db("user_sessions")
       .where({ user_id: input.userId, tenant_id: input.tenantId, is_active: 1 })
       .update({ is_active: 0 });
+    await recordSuperAdminAction(admin, {
+      event: "member_sessions_ended",
+      tenantId: input.tenantId,
+      subjectId: input.userId,
+    });
 
     revalidatePath("/super-admin");
     revalidatePath(`/super-admin/tenants/${input.tenantId}`);
@@ -1205,7 +1316,6 @@ const USER_OWNED_TABLES = [
   "supplier_transactions",
   "settings",
   "notifications",
-  "audit_logs",
   "activity_logs",
 ] as const;
 
@@ -1214,7 +1324,7 @@ export async function deleteTenantMemberBySuperAdmin(input: {
   userId: string;
 }): Promise<Result<{ success: true }>> {
   try {
-    await requireSuperAdmin();
+    const admin = await requireSuperAdmin();
 
     const target = await db("users")
       .where({ id: input.userId, tenant_id: input.tenantId })
@@ -1300,6 +1410,13 @@ export async function deleteTenantMemberBySuperAdmin(input: {
       await trx.rollback();
       throw err;
     }
+    await recordSuperAdminAction(admin, {
+      event: "member_deleted",
+      tenantId: input.tenantId,
+      subjectId: input.userId,
+      action: "delete",
+      details: { member: target.username, role: target.role },
+    });
 
     await emitSyncEvent({
       tenantId: input.tenantId,

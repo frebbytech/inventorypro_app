@@ -6,7 +6,6 @@ import { getUsersWithEODEnabled } from "@/lib/eod-users";
 import { sendDailySalesReportAuto } from "@/actions/daily-reports";
 import { Result } from "@/types/globals";
 import { runWithAuthContext } from "@/lib/request-context";
-import { ensureMultiTenantSchema } from "@/lib/tenant";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -324,7 +323,6 @@ async function checkAndSendEODReportAuto(
           sendDailySalesReportAuto({
             dateStr: reportDate,
             userId,
-            tenantId,
           }),
       );
 
@@ -360,7 +358,6 @@ async function checkAndSendEODReportsAuto(): Promise<
   Result<EODProcessingResult>
 > {
   try {
-    await ensureMultiTenantSchema();
     const users = await getUsersWithEODEnabled();
 
     if (users.length === 0) {

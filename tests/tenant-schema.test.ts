@@ -1,20 +1,18 @@
 import { describe, expect, it } from "vitest";
 import db from "@/db/knex";
-import { ensureAuthSchema, registerWorkspaceAccount } from "@/lib/auth";
-import { ensureSecuritySchema } from "@/lib/security";
-import { ensureSuperAdminSchema } from "@/lib/super-admin";
+import { seedInitialAdmin, registerWorkspaceAccount } from "@/lib/auth";
+import { ensureRootSuperAdmin } from "@/lib/super-admin";
 import {
   DEFAULT_TENANT_ID,
-  ensureMultiTenantSchema,
   normalizeSlug,
   normalizeTenantAccessMode,
-  rebuildTenantScopedViews,
 } from "@/lib/tenant";
 import {
   applyMultiTenantSchema,
   hasLegacySettingsChannelCheck,
-} from "@/lib/tenant-schema";
-import { up as migrateMemberSaleAlertsUp } from "../migrations/20261126000000_member_sale_alerts";
+} from "@/db/migrations/legacy/tenant-schema";
+import { up as addStorePermissions } from "@/db/migrations/20261223140000_store_permissions";
+import { up as migrateMemberSaleAlertsUp } from "@/db/migrations/20261126000000_member_sale_alerts";
 
 describe("Tenant Schema & Initialization", () => {
   it("normalizes slugs and tenant access modes safely", () => {
@@ -30,11 +28,8 @@ describe("Tenant Schema & Initialization", () => {
   });
 
   it("initializes base, multi-tenant, security, and super-admin schemas with v_product_catalog and member sale alert columns intact", async () => {
-    await ensureAuthSchema();
-    await ensureMultiTenantSchema();
-    await ensureSecuritySchema();
-    await ensureSuperAdminSchema();
-    await rebuildTenantScopedViews(db);
+    await seedInitialAdmin();
+    await ensureRootSuperAdmin();
 
     const hasAccessModeCol = await db.schema.hasColumn("tenants", "access_mode");
     expect(hasAccessModeCol).toBe(true);
@@ -76,8 +71,7 @@ describe("Tenant Schema & Initialization", () => {
   });
 
   it("upgrades settings missing member_sale_alert columns via both Knex migration and applyMultiTenantSchema fast-path bypass", async () => {
-    await ensureAuthSchema();
-    await ensureMultiTenantSchema();
+    await seedInitialAdmin();
 
     // Simulate an existing DB that already had paper_size before member_sale_alert columns existed
     await db.schema.alterTable("settings", (table) => {
@@ -120,8 +114,7 @@ describe("Tenant Schema & Initialization", () => {
   });
 
   it("rebuilds legacy settings carrying eod_channels IN CHECK constraint so new tenant creation succeeds", async () => {
-    await ensureAuthSchema();
-    await ensureMultiTenantSchema();
+    await seedInitialAdmin();
 
     const adminRow = await db("users")
       .where("tenant_id", DEFAULT_TENANT_ID)
@@ -198,6 +191,7 @@ describe("Tenant Schema & Initialization", () => {
 
     // Even with a warm fast-path state, applyMultiTenantSchema must rebuild settings
     await applyMultiTenantSchema(db);
+    await addStorePermissions(db);
 
     const afterRow = await db("sqlite_master")
       .where({ type: "table", name: "settings" })

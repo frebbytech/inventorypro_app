@@ -11,7 +11,6 @@ import {
   getSaleReceiptDetailDto,
   getTenantStoreProfile,
   normalizeUtcTimestamp,
-  parseSaleDetails,
   parseTzOffsetMinutes,
   parseUtcTimestamp,
   withMobileAuth,
@@ -20,6 +19,8 @@ import { dispatchExpoPushNotifications } from "@/lib/pushNotifications";
 import { notifyAdminsOfMemberSale } from "@/lib/member-sale-alerts";
 import { readPhoneSale, recordSale } from "@/lib/record-sale";
 import { generateId } from "@/utils/generator";
+import { parseSaleDetails } from "@/lib/sale-details";
+import { getStorePermissions } from "@/lib/store-permissions";
 
 export const dynamic = "force-dynamic";
 
@@ -150,8 +151,14 @@ export async function POST(req: Request) {
         const phoneSale = readPhoneSale(body, Number(store.taxRate ?? 0));
 
         const sale = await db.transaction(async (trx) => {
+          const { discountLimitPercent } = await getStorePermissions(
+            trx,
+            tenantId,
+            session.role,
+          );
           const recorded = await recordSale(trx, {
             ...phoneSale,
+            discountLimitPercent,
             tenantId,
             cashierId: session.id,
             actorUserId: session.id,

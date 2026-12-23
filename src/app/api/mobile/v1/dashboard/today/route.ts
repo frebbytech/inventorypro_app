@@ -3,11 +3,12 @@ import db from "@/db/knex";
 import {
   getLocalDayBoundsUtc,
   getTenantStoreProfile,
-  parseSaleDetails,
   parseTzOffsetMinutes,
   parseUtcTimestamp,
   withMobileAuth,
 } from "@/lib/mobile-api";
+import { toCedis } from "@/lib/money";
+import { parseSaleDetails } from "@/lib/sale-details";
 
 export const dynamic = "force-dynamic";
 
@@ -34,7 +35,7 @@ export async function GET(req: Request) {
       db("sales")
         .where("tenant_id", tenantId)
         .whereRaw("substr(COALESCE(date, created_at), 1, 10) >= ?", [floorDateStr])
-        .select("total_amount", "status", "details", "date", "created_at"),
+        .select("total_amount_pesewas", "status", "details", "date", "created_at"),
       db("v_product_catalog")
         .where("tenant_id", tenantId)
         .select(
@@ -46,6 +47,7 @@ export async function GET(req: Request) {
           "low_stock_threshold",
           "cost_price",
           "unit_price",
+          "unit_price_pesewas",
           "active",
         ),
     ]);
@@ -61,7 +63,7 @@ export async function GET(req: Request) {
 
       const d = parseUtcTimestamp(s.date || s.created_at);
       if (!d) continue;
-      const amt = Number(s.total_amount ?? 0);
+      const amt = Number(s.total_amount_pesewas ?? 0);
       if (d >= todayStart && d <= todayEnd) {
         todayRevenue += amt;
         todayOrders += 1;
@@ -93,7 +95,7 @@ export async function GET(req: Request) {
       const threshold = Number(p.low_stock_threshold ?? defaultThreshold);
 
       totalStockUnits += stock;
-      totalInventoryValuation += stock * sellingPrice;
+      totalInventoryValuation += stock * Number(p.unit_price_pesewas ?? 0);
 
       if (stock <= 0) {
         outOfStockCount += 1;
@@ -128,12 +130,12 @@ export async function GET(req: Request) {
 
     return NextResponse.json({
       kpis: {
-        todayRevenue,
+        todayRevenue: toCedis(todayRevenue),
         todayOrders,
-        todayAov: todayOrders > 0 ? todayRevenue / todayOrders : 0,
-        yesterdayRevenue,
-        todayVsYesterdayRevenueDelta: todayRevenue - yesterdayRevenue,
-        totalInventoryValuation,
+        todayAov: todayOrders > 0 ? toCedis(todayRevenue) / todayOrders : 0,
+        yesterdayRevenue: toCedis(yesterdayRevenue),
+        todayVsYesterdayRevenueDelta: toCedis(todayRevenue - yesterdayRevenue),
+        totalInventoryValuation: toCedis(totalInventoryValuation),
         totalProductsCount: products.length,
         totalStockUnits,
         outOfStockCount,

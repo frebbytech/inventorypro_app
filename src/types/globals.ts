@@ -1186,7 +1186,9 @@ export interface Settings {
   print_after_sale: boolean;
   printer_device_name: string | null;
   paper_size: string; // e.g., 'a4', 'a3', 'thermal_80mm'
-  old_business_name?: string | null;
+  members_can_refund?: boolean;
+  members_can_adjust_stock?: boolean;
+  member_discount_limit_percent?: number;
 }
 
 export type UpdateSettingsInput = Partial<

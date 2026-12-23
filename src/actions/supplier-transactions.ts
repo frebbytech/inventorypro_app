@@ -10,8 +10,8 @@ import {
   SupplierTransactionView,
 } from "@/types/globals";
 import { revalidatePath } from "next/cache";
-import { createActivityLog } from "./activity-logs";
-import { createAuditLog } from "./audit-logs";
+import { createActivityLog } from "@/lib/activity-log";
+import { createAuditLog } from "@/lib/audit";
 import { getCurrentUser } from "./_actions";
 import { generateId } from "@/utils/generator";
 import { DEFAULT_TENANT_ID } from "@/lib/tenant";
@@ -21,6 +21,7 @@ import {
   publishSyncEvent,
   type SyncEventRecord,
 } from "@/lib/sync-bus";
+import { toCedis, toPesewas } from "@/lib/money";
 
 export async function getSupplierTransactions(
   supplierId?: string,
@@ -128,19 +129,22 @@ export async function createSupplierTransaction(
       100 + Math.random() * 900,
     )}`;
 
-    const calculatedTotal = data.items.reduce((acc, item) => {
-      const lineTotal =
-        item.total_price || (item.quantity || 1) * (item.unit_price || 0);
-      return acc + lineTotal;
-    }, 0);
-
-    const totalAmount =
+    const itemsTotal = data.items.reduce(
+      (sum, item) =>
+        sum +
+        (toPesewas(item.total_price) ||
+          (item.quantity || 1) * toPesewas(item.unit_price)),
+      0,
+    );
+    const total =
       data.total_amount && data.total_amount > 0
-        ? data.total_amount
-        : calculatedTotal;
-    const amountPaid =
-      data.amount_paid !== undefined ? Number(data.amount_paid) : totalAmount;
-    const balance = totalAmount - amountPaid;
+        ? toPesewas(data.total_amount)
+        : itemsTotal;
+    const paid =
+      data.amount_paid !== undefined ? toPesewas(data.amount_paid) : total;
+    const totalAmount = toCedis(total);
+    const amountPaid = toCedis(paid);
+    const balance = toCedis(total - paid);
 
     const transactionDate = data.transaction_date
       ? new Date(data.transaction_date).toISOString()
@@ -172,7 +176,8 @@ export async function createSupplierTransaction(
       for (const item of data.items) {
         const itemId = generateId("sti");
         const qty = Number(item.quantity) || 1;
-        const lineTotal = item.total_price || qty * (item.unit_price || 0);
+        const lineTotal =
+          item.total_price || toCedis(qty * toPesewas(item.unit_price));
 
         await trx("supplier_transaction_items").insert({
           id: itemId,
@@ -353,9 +358,8 @@ export async function getSupplierStats(supplierId: string): Promise<
       .orderBy("transaction_date", "desc");
 
     const totalPurchases = txns.length;
-    const totalSpent = txns.reduce(
-      (sum, t) => sum + (Number(t.total_amount) || 0),
-      0,
+    const totalSpent = toCedis(
+      txns.reduce((sum, t) => sum + (Number(t.total_amount_pesewas) || 0), 0),
     );
     const lastOrderDate = txns.length > 0 ? txns[0].transaction_date : null;
 

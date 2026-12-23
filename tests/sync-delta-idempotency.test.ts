@@ -4,11 +4,10 @@ import { POST as syncMergePost } from "@/app/api/mobile/v1/sync/merge/route";
 import db from "@/db/knex";
 import {
   createUserSession,
-  ensureAuthSchema,
+  seedInitialAdmin,
   hashPassword,
   registerWorkspaceAccount,
 } from "@/lib/auth";
-import { ensureSecuritySchema } from "@/lib/security";
 import { emitSyncEvent } from "@/lib/sync-bus";
 import { generateId } from "@/utils/generator";
 
@@ -23,8 +22,7 @@ describe("Incremental Delta Sync, Role Scoping & Offline Merge", () => {
   let memberAUserId = "";
 
   beforeAll(async () => {
-    await ensureAuthSchema();
-    await ensureSecuritySchema();
+    await seedInitialAdmin();
 
     const suffix = generateId("sync").slice(-8);
     const regA = await registerWorkspaceAccount({

@@ -1,229 +1,34 @@
 import { NextResponse } from "next/server";
-import db from "@/db/knex";
-import {
-  createUserSession,
-  ensureAuthSchema,
-  verifyPassword,
-} from "@/lib/auth";
+import { createUserSession, seedInitialAdmin } from "@/lib/auth";
 import {
   createTwoFactorChallengeToken,
-  ensureSecuritySchema,
   issueAndSendTwoFactorCode,
 } from "@/lib/security";
-import {
-  DEFAULT_TENANT_ID,
-  DEFAULT_TENANT_NAME,
-  DEFAULT_TENANT_SLUG,
-  normalizeTenantAccessMode,
-} from "@/lib/tenant";
+import { checkSignIn, recordSuccessfulSignIn } from "@/lib/sign-in";
 import {
   getTenantStoreProfile,
   mapSessionUserToMobile,
   sanitizeMobileServerError,
   sanitizeServerMessage,
 } from "@/lib/mobile-api";
-import { generateId } from "@/utils/generator";
 
 export const dynamic = "force-dynamic";
 
 export async function POST(req: Request) {
   try {
-    await ensureAuthSchema();
-    await ensureSecuritySchema();
+    await seedInitialAdmin();
 
     const body = await req.json().catch(() => ({}));
-    const identifier = String(
-      body.identifier ?? body.usernameOrEmail ?? "",
-    ).trim();
-    const password = String(body.password ?? "");
-    const workspaceSlug = body.workspaceSlug
-      ? String(body.workspaceSlug).trim().toLowerCase()
-      : undefined;
-
-    if (!identifier || !password) {
-      return NextResponse.json(
-        { error: "Username/email and password are required." },
-        { status: 400 },
-      );
+    const signIn = await checkSignIn({
+      identifier: String(body.identifier ?? body.usernameOrEmail ?? ""),
+      password: String(body.password ?? ""),
+      workspaceSlug: body.workspaceSlug ? String(body.workspaceSlug) : undefined,
+      channel: "mobile",
+    });
+    if (!signIn.ok) {
+      return NextResponse.json({ error: signIn.message }, { status: signIn.status });
     }
-
-    let query = db("users as u")
-      .leftJoin("tenants as t", "u.tenant_id", "t.id")
-      .select(
-        "u.*",
-        "t.name as tenant_name",
-        "t.slug as tenant_slug",
-        "t.status as tenant_status",
-        "t.access_mode as tenant_access_mode",
-      )
-      .where((qb) => {
-        qb.whereRaw("LOWER(u.username) = ?", [identifier.toLowerCase()]).orWhereRaw(
-          "LOWER(u.email) = ?",
-          [identifier.toLowerCase()],
-        );
-      });
-
-    if (workspaceSlug) {
-      query = query.andWhereRaw("LOWER(t.slug) = ?", [workspaceSlug]);
-    }
-
-    const candidates = await query;
-    if (!candidates || candidates.length === 0) {
-      return NextResponse.json(
-        { error: "Invalid username or password." },
-        { status: 401 },
-      );
-    }
-
-    let user = candidates[0];
-    if (candidates.length > 1) {
-      const matched: any[] = [];
-      for (const candidate of candidates) {
-        if (
-          candidate.password_hash &&
-          (await verifyPassword(password, candidate.password_hash))
-        ) {
-          matched.push(candidate);
-        }
-      }
-      if (matched.length === 1) {
-        user = matched[0];
-      } else if (matched.length > 1) {
-        return NextResponse.json(
-          {
-            error:
-              "Multiple workspaces use this username. Enter your Workspace Code or sign in with your email address.",
-          },
-          { status: 409 },
-        );
-      } else {
-        return NextResponse.json(
-          { error: "Invalid username or password." },
-          { status: 401 },
-        );
-      }
-    }
-
-    if (user.tenant_status === "suspended") {
-      return NextResponse.json(
-        {
-          error:
-            "This store workspace is currently suspended. Contact your Super Admin.",
-        },
-        { status: 403 },
-      );
-    }
-
-    if (user.locked_until) {
-      const lockUntilDate = new Date(user.locked_until);
-      if (lockUntilDate > new Date()) {
-        const remainingMinutes = Math.max(
-          1,
-          Math.ceil((lockUntilDate.getTime() - Date.now()) / (1000 * 60)),
-        );
-        return NextResponse.json(
-          {
-            error: `Account temporarily locked. Try again in ${remainingMinutes} minute${remainingMinutes > 1 ? "s" : ""}.`,
-          },
-          { status: 423 },
-        );
-      }
-      await db("users")
-        .where("id", user.id)
-        .update({ failed_login_attempts: 0, locked_until: null });
-    }
-
-    let valid = false;
-    if (user.password_hash) {
-      valid = await verifyPassword(password, user.password_hash);
-    }
-
-    if (!valid) {
-      const attempts = (Number(user.failed_login_attempts) || 0) + 1;
-      if (attempts >= 5) {
-        const lockUntil = new Date(Date.now() + 15 * 60 * 1000).toISOString();
-        await db("users")
-          .where("id", user.id)
-          .update({ failed_login_attempts: attempts, locked_until: lockUntil });
-
-        const lockTenantId = String(user.tenant_id || DEFAULT_TENANT_ID);
-        const lockNotifId = generateId();
-        const lockNowIso = new Date().toISOString();
-        const lockTitle = "Security Alert: Account Temporarily Locked";
-        const lockMsg = `Mobile sign-in for ${user.username} was locked for 15 minutes after 5 failed password attempts.`;
-        await db("notifications")
-          .insert({
-            id: lockNotifId,
-            tenant_id: lockTenantId,
-            user_id: user.id,
-            type: "system",
-            title: lockTitle,
-            message: lockMsg,
-            reference_type: "security",
-            reference_id: user.id,
-            is_read: 0,
-            created_at: lockNowIso,
-            updated_at: lockNowIso,
-          })
-          .then(async () => {
-            const { dispatchExpoPushNotifications } = await import(
-              "@/lib/pushNotifications"
-            );
-            await dispatchExpoPushNotifications({
-              tenantId: lockTenantId,
-              items: [
-                {
-                  userId: String(user.id),
-                  title: lockTitle,
-                  body: lockMsg,
-                  data: {
-                    notificationId: lockNotifId,
-                    type: "security",
-                    referenceType: "security",
-                    referenceId: String(user.id),
-                  },
-                },
-              ],
-            });
-          })
-          .catch(() => {});
-
-        return NextResponse.json(
-          {
-            error:
-              "Account locked for 15 minutes after 5 failed login attempts.",
-          },
-          { status: 423 },
-        );
-      }
-      await db("users")
-        .where("id", user.id)
-        .update({ failed_login_attempts: attempts });
-      return NextResponse.json(
-        {
-          error: `Invalid username or password. ${5 - attempts} attempt${5 - attempts === 1 ? "" : "s"} remaining.`,
-        },
-        { status: 401 },
-      );
-    }
-
-    const tenantId = String(user.tenant_id || DEFAULT_TENANT_ID);
-    const tenantSlug = String(user.tenant_slug || DEFAULT_TENANT_SLUG);
-    const tenantName = String(user.tenant_name || DEFAULT_TENANT_NAME);
-
-    await db("users")
-      .where("id", user.id)
-      .update({ failed_login_attempts: 0, locked_until: null });
-
-    if (normalizeTenantAccessMode(user.tenant_access_mode) === "web_only") {
-      return NextResponse.json(
-        {
-          error:
-            "This workspace is restricted to Web Only access. Sign in via the web dashboard or contact your Super Admin.",
-        },
-        { status: 403 },
-      );
-    }
+    const { user, tenantId, tenantSlug, tenantName } = signIn;
 
     if (Boolean(user.two_factor_enabled)) {
       const dispatch = await issueAndSendTwoFactorCode({
@@ -273,7 +78,7 @@ export async function POST(req: Request) {
       },
     );
 
-    await db("users").where("id", user.id).update({ last_login_at: nowIso });
+    await recordSuccessfulSignIn(user, tenantId, "mobile");
 
     const sessionUser = {
       id: user.id,

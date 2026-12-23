@@ -9,17 +9,14 @@ import {
   DEFAULT_TENANT_ID,
   DEFAULT_TENANT_NAME,
   DEFAULT_TENANT_SLUG,
-  ensureMultiTenantSchema,
   normalizeSlug,
   normalizeTenantAccessMode,
-  resetMultiTenantSchemaCache,
 } from "@/lib/tenant";
-import { rebuildSettingsWithoutLegacyChannelCheck } from "@/lib/tenant-schema";
-import { ensureBaseTables } from "@/lib/base-schema";
 import {
   getJwtSigningSecretBytes,
   isPlaceholderSecret,
 } from "@/lib/env-secrets";
+import { getPasswordProblem } from "@/lib/password-policy";
 
 export const COOKIE_NAME = process.env.COOKIE_NAME || "auth_session";
 
@@ -94,105 +91,66 @@ export function buildDefaultSettingsRow(opts: {
   };
 }
 
-const globalForAuthSchema = globalThis as typeof globalThis & {
-  __inventoryProAuthInitialized?: boolean;
-  __inventoryProAuthInitPromise?: Promise<void> | null;
-};
+let initialAdminSeeded: Promise<void> | null = null;
 
-export async function ensureAuthSchema() {
-  if (!globalForAuthSchema.__inventoryProAuthInitialized) {
-    if (!globalForAuthSchema.__inventoryProAuthInitPromise) {
-      globalForAuthSchema.__inventoryProAuthInitPromise = (async () => {
-        await ensureBaseTables(db);
-        const hasUsersTable = await db.schema.hasTable("users");
-        if (!hasUsersTable) {
-          return;
-        }
+/** Give a database without any admin its first account, once per server start. */
+export function seedInitialAdmin(): Promise<void> {
+  initialAdminSeeded ??= createInitialAdminIfMissing().catch((error) => {
+    initialAdminSeeded = null;
+    console.error("Could not create the first admin account:", error);
+    throw error;
+  });
+  return initialAdminSeeded;
+}
 
-        const existingAdmin = await db("users")
-          .where("role", "admin")
-          .first("id");
+function getInitialAdminPassword(): string | null {
+  const configured = process.env.INITIAL_ADMIN_PASSWORD || "";
+  if (process.env.NODE_ENV !== "production") return configured || "Admin123!";
+  const isUsable =
+    !isPlaceholderSecret(configured) && configured.trim().length >= 8;
+  return isUsable ? configured : null;
+}
 
-        const rawInitialAdminPwd = process.env.INITIAL_ADMIN_PASSWORD || "";
-        const allowDefaultSeed = process.env.NODE_ENV !== "production";
-        const effectiveInitialAdminPwd =
-          rawInitialAdminPwd &&
-          (allowDefaultSeed ||
-            (!isPlaceholderSecret(rawInitialAdminPwd) &&
-              rawInitialAdminPwd.trim().length >= 8))
-            ? rawInitialAdminPwd
-            : allowDefaultSeed
-              ? "Admin123!"
-              : null;
+async function createInitialAdminIfMissing(): Promise<void> {
+  const password = getInitialAdminPassword();
+  if (!password || (await db("users").where("role", "admin").first("id"))) return;
 
-        if (!existingAdmin && effectiveInitialAdminPwd) {
-          const defaultHash = await hashPassword(effectiveInitialAdminPwd);
+  const passwordHash = await hashPassword(password);
+  await db.transaction(async (trx) => {
+    if (await trx("users").where("role", "admin").first("id")) return;
 
-          await db.transaction(async (trx) => {
-            const adminUser = await trx("users").where("role", "admin").first("id");
-            if (adminUser) return;
-
-            const adminId = generateId();
-            const hasTenants = await trx.schema.hasTable("tenants");
-            if (hasTenants) {
-              await trx("tenants")
-                .insert({
-                  id: DEFAULT_TENANT_ID,
-                  name: DEFAULT_TENANT_NAME,
-                  slug: DEFAULT_TENANT_SLUG,
-                  owner_user_id: adminId,
-                  status: "active",
-                })
-                .onConflict("id")
-                .ignore();
-            }
-
-            const hasTenantCol = await trx.schema.hasColumn("users", "tenant_id");
-            await trx("users").insert({
-              id: adminId,
-              ...(hasTenantCol ? { tenant_id: DEFAULT_TENANT_ID } : {}),
-              username: "frebbytech",
-              email: "inventorypro@frebbytech.com",
-              firstname: "System",
-              lastname: "Admin",
-              role: "admin",
-              password_hash: defaultHash,
-            });
-
-            const hasSettings = await trx.schema.hasTable("settings");
-            if (hasSettings) {
-              const hasSettingsTenant = await trx.schema.hasColumn(
-                "settings",
-                "tenant_id",
-              );
-              const defaults = buildDefaultSettingsRow({
-                userId: adminId,
-                tenantId: DEFAULT_TENANT_ID,
-                businessName: "Inventory Pro",
-                businessEmail: "inventorypro@frebbytech.com",
-                businessPhone: "+233543772591",
-                businessAddress: "AK-459-6364,Kumasi",
-              });
-              if (!hasSettingsTenant) {
-                delete (defaults as any).tenant_id;
-              }
-              await trx("settings").insert(defaults);
-            }
-          });
-        }
-
-        globalForAuthSchema.__inventoryProAuthInitialized = true;
-      })().catch((err) => {
-        globalForAuthSchema.__inventoryProAuthInitPromise = null;
-        console.error("Critical failure initializing auth schema:", err);
-        throw err;
-      });
-    }
-
-    await globalForAuthSchema.__inventoryProAuthInitPromise;
-  }
-
-  await ensureMultiTenantSchema();
+    const adminId = generateId();
+    await trx("tenants")
+      .insert({
+        id: DEFAULT_TENANT_ID,
+        name: DEFAULT_TENANT_NAME,
+        slug: DEFAULT_TENANT_SLUG,
+        owner_user_id: adminId,
+        status: "active",
+      })
+      .onConflict("id")
+      .ignore();
+    await trx("users").insert({
+      id: adminId,
+      tenant_id: DEFAULT_TENANT_ID,
+      username: "frebbytech",
+      email: "inventorypro@frebbytech.com",
+      firstname: "System",
+      lastname: "Admin",
+      role: "admin",
+      password_hash: passwordHash,
+    });
+    await trx("settings").insert(
+      buildDefaultSettingsRow({
+        userId: adminId,
+        tenantId: DEFAULT_TENANT_ID,
+        businessName: "Inventory Pro",
+        businessEmail: "inventorypro@frebbytech.com",
+        businessPhone: "+233543772591",
+        businessAddress: "AK-459-6364,Kumasi",
+      }),
+    );
+  });
 }
 
 export async function hashPassword(password: string): Promise<string> {
@@ -455,7 +413,6 @@ export async function getWebSessionRejectionReason(): Promise<
     const decoded = await verifyJWT(token);
     if (!decoded?.userId) return null;
 
-    await ensureAuthSchema();
     const user = await db("users as u")
       .leftJoin("tenants as t", "u.tenant_id", "t.id")
       .select("t.status as tenant_status", "t.access_mode as tenant_access_mode")
@@ -492,7 +449,6 @@ export async function getAuthSessionInfo(): Promise<{
   const decoded = await verifyJWT(token);
   if (!decoded?.userId) return null;
 
-  await ensureAuthSchema();
 
   const isActive = await isSessionTokenActiveInDb(decoded.userId, token);
   if (!isActive) return null;
@@ -525,7 +481,6 @@ export async function getAuthSession(): Promise<SessionUser | null> {
   const decoded = await verifyJWT(token);
   if (!decoded?.userId) return null;
 
-  await ensureAuthSchema();
 
   const isActive = await isSessionTokenActiveInDb(decoded.userId, token);
   if (!isActive) return null;
@@ -551,7 +506,6 @@ export function extractTokenFromRequest(req: Request): string | null {
 export async function getBearerAuthSession(
   req: Request,
 ): Promise<{ session: SessionUser; token: string } | null> {
-  await ensureAuthSchema();
 
   const token = extractTokenFromRequest(req);
   if (!token) return null;
@@ -590,7 +544,6 @@ export async function registerWorkspaceAccount(input: {
   tenant: { id: string; name: string; slug: string };
   user: SessionUser;
 }> {
-  await ensureAuthSchema();
 
   const storeName = input.storeName.trim();
   const username = input.username.trim();
@@ -601,9 +554,8 @@ export async function registerWorkspaceAccount(input: {
   if (!storeName || !username || !email || !password) {
     throw new Error("Store name, username, email, and password are required.");
   }
-  if (password.length < 6) {
-    throw new Error("Password must be at least 6 characters long.");
-  }
+  const passwordProblem = getPasswordProblem(password, { username, email });
+  if (passwordProblem) throw new Error(passwordProblem);
 
   const existingEmail = await db("users")
     .whereRaw("LOWER(email) = ?", [email])
@@ -706,15 +658,5 @@ export async function registerWorkspaceAccount(input: {
     }
   };
 
-  try {
-    return await attemptCreate();
-  } catch (err: unknown) {
-    const msg = err instanceof Error ? err.message : String(err || "");
-    if (/CHECK constraint failed/i.test(msg) && /eod_channels|member_sale_alert_channels/i.test(msg)) {
-      await rebuildSettingsWithoutLegacyChannelCheck(db);
-      resetMultiTenantSchemaCache();
-      return await attemptCreate();
-    }
-    throw err;
-  }
+  return attemptCreate();
 }

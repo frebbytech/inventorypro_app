@@ -101,7 +101,7 @@ export async function sendEmail(payload: EmailPayload): Promise<EmailResult> {
     const fromName = payload.fromName || creds.smtp.fromName || "";
     const fromEmail =
       payload.fromEmail || creds.smtp.fromEmail || creds.smtp.user;
-    const from = fromName ? `"${fromName}" <${fromEmail}>` : fromEmail;
+    const from = fromName ? { name: fromName, address: fromEmail } : fromEmail;
 
     const info = await transporter.sendMail({
       from,
@@ -217,7 +217,18 @@ export async function verifySmtpConnection(): Promise<EmailResult> {
   }
 }
 
+/** Names typed by users must not add links or pictures to an email. */
+export function escapeHtml(value: unknown): string {
+  return String(value ?? "")
+    .replace(/&/g, "&amp;")
+    .replace(/</g, "&lt;")
+    .replace(/>/g, "&gt;")
+    .replace(/"/g, "&quot;")
+    .replace(/'/g, "&#39;");
+}
+
 // ── HTML email wrapper (nice, consistent branding) ──
+/** `bodyHtml` is used as it is: escape the values in it with `escapeHtml`. */
 export function buildEmailHtml(opts: {
   businessName: string;
   logoUrl?: string | null;
@@ -225,7 +236,11 @@ export function buildEmailHtml(opts: {
   bodyHtml: string;
   footerNote?: string;
 }): string {
-  const { businessName, logoUrl, title, bodyHtml, footerNote } = opts;
+  const { bodyHtml } = opts;
+  const businessName = escapeHtml(opts.businessName);
+  const logoUrl = escapeHtml(opts.logoUrl);
+  const title = escapeHtml(opts.title);
+  const footerNote = escapeHtml(opts.footerNote);
   return `
   <!DOCTYPE html>
   <html>
@@ -275,17 +290,17 @@ export function saleReceiptEmailHtml(opts: {
     .map(
       (i) => `
       <tr>
-        <td style="padding:6px 0;">${i.name}</td>
-        <td style="text-align:right;">${i.quantity}</td>
-        <td style="text-align:right;">${i.unitPrice}</td>
-        <td style="text-align:right;">${i.subtotal}</td>
+        <td style="padding:6px 0;">${escapeHtml(i.name)}</td>
+        <td style="text-align:right;">${escapeHtml(i.quantity)}</td>
+        <td style="text-align:right;">${escapeHtml(i.unitPrice)}</td>
+        <td style="text-align:right;">${escapeHtml(i.subtotal)}</td>
       </tr>`
     )
     .join("");
 
   const bodyHtml = `
-    <p>Hi ${opts.customerName},</p>
-    <p>Thank you for your purchase! Here's a summary of your receipt <strong>#${opts.saleId}</strong> on ${opts.saleDate}.</p>
+    <p>Hi ${escapeHtml(opts.customerName)},</p>
+    <p>Thank you for your purchase! Here's a summary of your receipt <strong>#${escapeHtml(opts.saleId)}</strong> on ${escapeHtml(opts.saleDate)}.</p>
     <table width="100%" cellpadding="0" cellspacing="0" style="border-collapse:collapse;font-size:13px;">
       <thead>
         <tr style="border-bottom:1px solid #eee;">
@@ -299,7 +314,7 @@ export function saleReceiptEmailHtml(opts: {
       <tfoot>
         <tr>
           <td colspan="3" style="text-align:right;padding-top:12px;font-weight:bold;">Grand Total:</td>
-          <td style="text-align:right;padding-top:12px;font-weight:bold;">${opts.totalAmount}</td>
+          <td style="text-align:right;padding-top:12px;font-weight:bold;">${escapeHtml(opts.totalAmount)}</td>
         </tr>
       </tfoot>
     </table>
@@ -325,7 +340,7 @@ export function verifyEmailHtml(opts: {
     title: "Verify your email",
     bodyHtml: `
       <p>Use the following code to verify your email address:</p>
-      <p style="font-size:28px;font-weight:bold;letter-spacing:4px;text-align:center;margin:24px 0;">${opts.code}</p>
+      <p style="font-size:28px;font-weight:bold;letter-spacing:4px;text-align:center;margin:24px 0;">${escapeHtml(opts.code)}</p>
       <p>If you didn't request this, you can safely ignore this email.</p>
     `,
   });

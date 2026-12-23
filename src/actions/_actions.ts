@@ -5,8 +5,8 @@ import db from "@/db/knex";
 import { User, Result, DeleteDataProps, TwoFactorMethod } from "@/types/globals";
 import { checkRole } from "@/utils/roles";
 import { revalidatePath } from "next/cache";
-import { createAuditLog } from "./audit-logs";
-import { createActivityLog } from "./activity-logs";
+import { createAuditLog } from "@/lib/audit";
+import { createActivityLog } from "@/lib/activity-log";
 import { generateId } from "@/utils/generator";
 import {
   DEFAULT_TENANT_ID,
@@ -29,26 +29,29 @@ import {
   getAuthSessionInfo,
   verifyJWT,
   removeAuthCookie,
-  ensureAuthSchema,
+  seedInitialAdmin,
   registerWorkspaceAccount,
 } from "@/lib/auth";
 import {
   createTwoFactorChallengeToken,
-  ensureSecuritySchema,
   issueAndSendTwoFactorCode,
 } from "@/lib/security";
+import { alertNewAdmin } from "@/lib/security-alerts";
+import { getPasswordProblem } from "@/lib/password-policy";
+import {
+  checkSignIn,
+  clearSignInFailures,
+  recordSuccessfulSignIn,
+} from "@/lib/sign-in";
 
 const REMOVABLE_TENANT_TABLES = new Set([
   "products",
   "product_categories",
   "customers",
   "suppliers",
-  "sales",
   "inventory",
   "supplier_transactions",
   "notifications",
-  "audit_logs",
-  "activity_logs",
 ]);
 
 // ──────────────────────────────────────────────────────────────
@@ -56,7 +59,6 @@ const REMOVABLE_TENANT_TABLES = new Set([
 // ──────────────────────────────────────────────────────────────
 
 async function getUserFromDb(id: string) {
-  await ensureAuthSchema();
   return db("users as u")
     .leftJoin("tenants as t", "u.tenant_id", "t.id")
     .select(
@@ -140,151 +142,17 @@ export async function loginUser(formData: {
     maskedTarget?: string;
   }>
 > {
-  await ensureAuthSchema();
-  await ensureSecuritySchema();
+  await seedInitialAdmin();
 
   try {
-    const identifier = formData.usernameOrEmail.trim();
-    const workspaceSlug = formData.workspaceSlug?.trim().toLowerCase();
-
-    if (!identifier || !formData.password) {
-      return Result.fail("Username/email and password are required");
-    }
-
-    let query = db("users as u")
-      .leftJoin("tenants as t", "u.tenant_id", "t.id")
-      .select(
-        "u.*",
-        "t.name as tenant_name",
-        "t.slug as tenant_slug",
-        "t.status as tenant_status",
-        "t.access_mode as tenant_access_mode",
-      )
-      .where((qb) => {
-        qb.whereRaw("LOWER(u.username) = ?", [identifier.toLowerCase()]).orWhereRaw(
-          "LOWER(u.email) = ?",
-          [identifier.toLowerCase()],
-        );
-      });
-
-    if (workspaceSlug) {
-      query = query.andWhereRaw("LOWER(t.slug) = ?", [workspaceSlug]);
-    }
-
-    const candidates = await query;
-
-    if (!candidates || candidates.length === 0) {
-      return Result.fail("Invalid username or password");
-    }
-
-    let user = candidates[0];
-    if (candidates.length > 1) {
-      const matched: any[] = [];
-      for (const candidate of candidates) {
-        if (
-          candidate.password_hash &&
-          (await verifyPassword(formData.password, candidate.password_hash))
-        ) {
-          matched.push(candidate);
-        }
-      }
-      if (matched.length === 1) {
-        user = matched[0];
-      } else if (matched.length > 1) {
-        return Result.fail(
-          "Multiple workspaces use this username. Please enter your Workspace Code or sign in with your email address.",
-        );
-      } else {
-        return Result.fail("Invalid username or password");
-      }
-    }
-
-    if (user.tenant_status === "suspended") {
-      return Result.fail(
-        "This store workspace is currently suspended. Contact your Super Admin.",
-      );
-    }
-
-    const tenantId = user.tenant_id || DEFAULT_TENANT_ID;
-    const tenantSlug = user.tenant_slug || DEFAULT_TENANT_SLUG;
-    const tenantName = user.tenant_name || DEFAULT_TENANT_NAME;
-
-    // Check account lockout status
-    if (user.locked_until) {
-      const lockUntilDate = new Date(user.locked_until);
-      const now = new Date();
-
-      if (lockUntilDate > now) {
-        const remainingMinutes = Math.max(
-          1,
-          Math.ceil((lockUntilDate.getTime() - now.getTime()) / (1000 * 60)),
-        );
-        return Result.fail(
-          `Account is temporarily locked due to 5 consecutive failed login attempts. Please try again in ${remainingMinutes} minute${remainingMinutes > 1 ? "s" : ""}.`,
-        );
-      } else {
-        await db("users").where("id", user.id).update({
-          failed_login_attempts: 0,
-          locked_until: null,
-        });
-        user.failed_login_attempts = 0;
-        user.locked_until = null;
-      }
-    }
-
-    let isValid = false;
-    if (user.password_hash) {
-      isValid = await verifyPassword(formData.password, user.password_hash);
-    }
-
-    if (!isValid) {
-      const newAttempts = (Number(user.failed_login_attempts) || 0) + 1;
-      const MAX_ATTEMPTS = 5;
-
-      if (newAttempts >= MAX_ATTEMPTS) {
-        const lockDurationMinutes = 15;
-        const lockUntil = new Date(
-          Date.now() + lockDurationMinutes * 60 * 1000,
-        ).toISOString();
-
-        await db("users").where("id", user.id).update({
-          failed_login_attempts: newAttempts,
-          locked_until: lockUntil,
-        });
-
-        await createActivityLog({
-          activity_type: "user_account_locked",
-          title: `Account locked for ${user.username}`,
-          description: `Account locked for ${lockDurationMinutes} minutes after ${MAX_ATTEMPTS} failed login attempts`,
-          metadata: { user_id: user.id, tenant_id: tenantId },
-        }).catch(() => {});
-
-        return Result.fail(
-          `Account locked after 5 failed login attempts. Please try again in ${lockDurationMinutes} minutes.`,
-        );
-      } else {
-        await db("users").where("id", user.id).update({
-          failed_login_attempts: newAttempts,
-        });
-
-        const remainingAttempts = MAX_ATTEMPTS - newAttempts;
-        return Result.fail(
-          `Invalid username or password. ${remainingAttempts} attempt${remainingAttempts > 1 ? "s" : ""} remaining before account lockout.`,
-        );
-      }
-    }
-
-    // Login credentials verified -> Reset failed login attempts and clear lockout
-    await db("users").where("id", user.id).update({
-      failed_login_attempts: 0,
-      locked_until: null,
+    const signIn = await checkSignIn({
+      identifier: String(formData.usernameOrEmail ?? ""),
+      password: String(formData.password ?? ""),
+      workspaceSlug: formData.workspaceSlug,
+      channel: "web",
     });
-
-    if (normalizeTenantAccessMode(user.tenant_access_mode) === "mobile_only") {
-      return Result.fail(
-        "This workspace is restricted to Mobile App access only. Sign in on the InventoryPro mobile app or contact your Super Admin.",
-      );
-    }
+    if (!signIn.ok) return Result.fail(signIn.message);
+    const { user, tenantId, tenantSlug, tenantName } = signIn;
 
     // Enforce Two-Factor Authentication if enabled for this account
     if (Boolean(user.two_factor_enabled)) {
@@ -330,9 +198,7 @@ export async function loginUser(formData: {
 
     await setAuthCookie(token);
 
-    await db("users")
-      .where("id", user.id)
-      .update({ last_login_at: new Date().toISOString() });
+    await recordSuccessfulSignIn(user, tenantId, "web");
 
     await createActivityLog({
       activity_type: "user_login",
@@ -351,7 +217,7 @@ export async function loginUser(formData: {
     });
   } catch (error: any) {
     console.error("Login failed:", error);
-    return Result.fail(error?.message || "Authentication failed");
+    return Result.fail("Sign-in is temporarily unavailable. Please try again.");
   }
 }
 
@@ -531,6 +397,7 @@ export async function unlockUser(
         failed_login_attempts: 0,
         locked_until: null,
       });
+    await clearSignInFailures(id);
 
     await createAuditLog({
       entity_type: "user",
@@ -569,15 +436,12 @@ export async function unlockUser(
 export async function getUser(userId: string): Promise<Result<any>> {
   try {
     const currentUser = await getCurrentUser();
-    const user = await getUserFromDb(userId);
-    if (!user) {
-      return Result.fail("User not found");
+    if (!currentUser) return Result.fail("Unauthorized");
+    if (currentUser.role !== "admin" && currentUser.id !== userId) {
+      return Result.fail("Not authorized");
     }
-    if (
-      currentUser?.tenant_id &&
-      user.tenant_id &&
-      user.tenant_id !== currentUser.tenant_id
-    ) {
+    const user = await getUserFromDb(userId);
+    if (!user || user.tenant_id !== currentUser.tenant_id) {
       return Result.fail("User not found");
     }
 
@@ -635,6 +499,12 @@ export async function createUser(formData: {
       );
     }
 
+    const passwordProblem = getPasswordProblem(formData.password, {
+      username: cleanUsername,
+      email: cleanEmail,
+    });
+    if (passwordProblem) return Result.fail(passwordProblem);
+
     const localId = generateId();
     const pwdHash = await hashPassword(formData.password);
 
@@ -679,6 +549,15 @@ export async function createUser(formData: {
         phonenumber: formData.phonenumber,
       },
     });
+
+    if (formData.role === "admin") {
+      await alertNewAdmin({
+        tenantId,
+        userId: localId,
+        username: cleanUsername,
+        addedBy: currentUser.username,
+      });
+    }
 
     await createActivityLog({
       activity_type: "user_created",
@@ -791,6 +670,15 @@ export async function updateUser(formData: {
       },
     });
 
+    if (formData.role === "admin" && fetchedUser.role !== "admin") {
+      await alertNewAdmin({
+        tenantId,
+        userId: formData.id,
+        username: fetchedUser.username,
+        addedBy: currentUser.username,
+      });
+    }
+
     await createActivityLog({
       activity_type: "user_updated",
       title: `User ${fetchedUser.username} updated`,
@@ -846,6 +734,15 @@ export async function setRole(
       old_values: { role: user.role },
       new_values: { role },
     });
+
+    if (role === "admin" && user.role !== "admin") {
+      await alertNewAdmin({
+        tenantId: currentUser.tenant_id,
+        userId: id,
+        username: user.username,
+        addedBy: currentUser.username,
+      });
+    }
 
     await createActivityLog({
       activity_type: "user_role_changed",
@@ -956,6 +853,9 @@ export async function updatePassword(
     if (!user || user.tenant_id !== currentUser.tenant_id) {
       return Result.fail("User not found");
     }
+
+    const passwordProblem = getPasswordProblem(newPassword, user);
+    if (passwordProblem) return Result.fail(passwordProblem);
 
     const pwdHash = await hashPassword(newPassword);
     await db("users")

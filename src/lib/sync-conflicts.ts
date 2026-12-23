@@ -13,7 +13,6 @@ import {
   publishSyncEvent,
   type SyncEventRecord,
 } from "@/lib/sync-bus";
-import { ensureMultiTenantSchema } from "@/lib/tenant";
 import type {
   ResolveSyncConflictResult,
   SyncConflictItem,
@@ -461,7 +460,6 @@ export async function listTenantSyncConflicts(opts: {
   appliedCount: number;
   discardedCount: number;
 }> {
-  await ensureMultiTenantSchema();
 
   const limit = Math.min(200, Math.max(1, opts.limit ?? 100));
   const [countRows, rows, storeProfile] = await Promise.all([
@@ -536,7 +534,6 @@ export async function listTenantSyncConflicts(opts: {
 }
 
 export async function getOpenSyncConflictCount(tenantId: string): Promise<number> {
-  await ensureMultiTenantSchema();
   const row = await db("sync_conflicts")
     .where({ tenant_id: tenantId, status: "open" })
     .count("* as cnt")
@@ -562,7 +559,6 @@ export async function upsertReportedSyncConflict(input: {
   status: SyncConflictStatus;
   alreadyResolved: boolean;
 }> {
-  await ensureMultiTenantSchema();
 
   const clientMutationId = input.clientMutationId.trim();
   if (!clientMutationId) {
@@ -669,7 +665,6 @@ export async function reconcileConflictMutationsForMobile(opts: {
     resolvedAt: string | null;
   }>
 > {
-  await ensureMultiTenantSchema();
   const cleanIds = Array.from(
     new Set(opts.mutationIds.map((m) => String(m || "").trim()).filter(Boolean)),
   ).slice(0, 100);
@@ -728,7 +723,6 @@ export async function markConflictResolvedFromMobile(opts: {
   clientMutationIds: string[];
   resolution: "applied" | "discarded";
 }): Promise<number> {
-  await ensureMultiTenantSchema();
   const cleanIds = Array.from(
     new Set(
       opts.clientMutationIds.map((m) => String(m || "").trim()).filter(Boolean),
@@ -776,7 +770,6 @@ export async function resolveSyncConflict(opts: {
   decision: "apply" | "discard";
   note?: string | null;
 }): Promise<ResolveSyncConflictResult> {
-  await ensureMultiTenantSchema();
 
   const nowIso = new Date().toISOString();
   const cleanNote = opts.note ? String(opts.note).trim() || null : null;

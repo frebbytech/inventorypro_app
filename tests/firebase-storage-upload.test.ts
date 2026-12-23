@@ -5,21 +5,20 @@ import sharp from "sharp";
 import { NextRequest } from "next/server";
 import { POST as uploadPost } from "@/app/api/upload/route";
 import db from "@/db/knex";
-import { createUserSession, ensureAuthSchema } from "@/lib/auth";
+import { createUserSession, seedInitialAdmin } from "@/lib/auth";
 import {
   getFirebaseStorageConfig,
   setFirebaseStorageUploaderForTests,
 } from "@/lib/firebase-storage";
 import { getProductionOpsSnapshot } from "@/lib/ops";
-import { DEFAULT_TENANT_ID, ensureMultiTenantSchema } from "@/lib/tenant";
+import { DEFAULT_TENANT_ID } from "@/lib/tenant";
 
 describe("Firebase Admin Storage Media Upload (/api/upload)", () => {
   let bearerToken = "";
   const createdLocalPaths: string[] = [];
 
   beforeAll(async () => {
-    await ensureAuthSchema();
-    await ensureMultiTenantSchema();
+    await seedInitialAdmin();
 
     const adminUser = await db("users")
       .where({ tenant_id: DEFAULT_TENANT_ID })

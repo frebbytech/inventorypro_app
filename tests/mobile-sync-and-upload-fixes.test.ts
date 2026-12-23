@@ -1,6 +1,6 @@
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import db from "@/db/knex";
-import { createUserSession, ensureAuthSchema, registerWorkspaceAccount } from "@/lib/auth";
+import { createUserSession, seedInitialAdmin, registerWorkspaceAccount } from "@/lib/auth";
 import {
   buildDailyReportDto,
   buildSalesReportDto,
@@ -8,7 +8,6 @@ import {
   normalizeUtcTimestamp,
   parseUtcTimestamp,
 } from "@/lib/mobile-api";
-import { ensureSecuritySchema } from "@/lib/security";
 import { GET as dashboardTodayGet } from "@/app/api/mobile/v1/dashboard/today/route";
 import { GET as salesListGet } from "@/app/api/mobile/v1/sales/route";
 import { generateId } from "@/utils/generator";
@@ -67,8 +66,7 @@ describe("Web/mobile timestamp normalization and today sales sync visibility", (
   let productId = "";
 
   beforeAll(async () => {
-    await ensureAuthSchema();
-    await ensureSecuritySchema();
+    await seedInitialAdmin();
 
     const suffix = generateId("ts").slice(-8);
     const reg = await registerWorkspaceAccount({

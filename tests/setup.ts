@@ -1,7 +1,7 @@
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import { afterAll, beforeEach, vi } from "vitest";
+import { afterAll, beforeAll, beforeEach, vi } from "vitest";
 
 const tempDbPath = path.join(
   os.tmpdir(),
@@ -50,6 +50,14 @@ vi.mock("next/cache", () => ({
   revalidatePath: vi.fn(),
   revalidateTag: vi.fn(),
 }));
+
+beforeAll(async () => {
+  const [{ default: db }, { runMigrations }] = await Promise.all([
+    import("@/db/knex"),
+    import("@/db/migrate"),
+  ]);
+  await runMigrations(db);
+});
 
 beforeEach(() => {
   cookieJar.clear();

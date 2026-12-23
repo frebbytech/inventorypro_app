@@ -9,17 +9,16 @@ import { POST as mobileLoginPost } from "@/app/api/mobile/v1/auth/login/route";
 import db from "@/db/knex";
 import {
   COOKIE_NAME,
-  ensureAuthSchema,
+  seedInitialAdmin,
   getAuthSession,
   getBearerAuthSession,
   getWebSessionRejectionReason,
   isStoredSessionToken,
   registerWorkspaceAccount,
 } from "@/lib/auth";
-import { ensureSecuritySchema } from "@/lib/security";
 import {
   createSuperAdminSession,
-  ensureSuperAdminSchema,
+  ensureRootSuperAdmin,
   SUPER_ADMIN_COOKIE_NAME,
 } from "@/lib/super-admin";
 import { generateId } from "@/utils/generator";
@@ -45,9 +44,8 @@ async function findSessionRow(tenantId: string, token: string) {
 
 describe("Platform Access Mode Governance & Session Revocation", () => {
   beforeAll(async () => {
-    await ensureAuthSchema();
-    await ensureSecuritySchema();
-    await ensureSuperAdminSchema();
+    await seedInitialAdmin();
+    await ensureRootSuperAdmin();
   });
 
   it("blocks Mobile Only workspace from web login after password check, while permitting mobile login", async () => {

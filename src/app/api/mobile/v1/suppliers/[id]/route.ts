@@ -11,6 +11,7 @@ import {
   HttpStatusError,
   withMobileAuth,
 } from "@/lib/mobile-api";
+import { toCedis } from "@/lib/money";
 
 export const dynamic = "force-dynamic";
 
@@ -32,13 +33,17 @@ export async function GET(
       .orderBy("transaction_date", "desc")
       .limit(100);
 
-    const totalPurchases = txRows.reduce(
-      (sum: number, t: any) => sum + Number(t.total_amount ?? 0),
-      0,
+    const totalPurchases = toCedis(
+      txRows.reduce(
+        (sum: number, t: any) => sum + Number(t.total_amount_pesewas ?? 0),
+        0,
+      ),
     );
-    const outstandingBalance = txRows.reduce(
-      (sum: number, t: any) => sum + Math.max(0, Number(t.balance ?? 0)),
-      0,
+    const outstandingBalance = toCedis(
+      txRows.reduce(
+        (sum: number, t: any) => sum + Math.max(0, Number(t.balance_pesewas ?? 0)),
+        0,
+      ),
     );
 
     return NextResponse.json({
@@ -153,8 +158,8 @@ export async function PATCH(
               .where({ supplier_id: id, tenant_id: tenantId })
               .select(
                 db.raw("COUNT(*) as order_count"),
-                db.raw("COALESCE(SUM(total_amount), 0) as total_purchases"),
-                db.raw("COALESCE(SUM(balance), 0) as outstanding_balance"),
+                db.raw("COALESCE(SUM(total_amount_pesewas), 0) / 100.0 as total_purchases"),
+                db.raw("COALESCE(SUM(balance_pesewas), 0) / 100.0 as outstanding_balance"),
                 db.raw("MAX(transaction_date) as last_order_at"),
               )
               .first(),

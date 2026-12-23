@@ -1,13 +1,12 @@
 import "server-only";
 import { createHash } from "node:crypto";
 import { SignJWT, jwtVerify } from "jose";
-import { cookies, headers } from "next/headers";
+import { cookies } from "next/headers";
 import db from "@/db/knex";
-import { hashPassword, verifyPassword, ensureAuthSchema } from "@/lib/auth";
-import { ensureSecuritySchema } from "@/lib/security";
-import { ensureMultiTenantSchema } from "@/lib/tenant";
+import { hashPassword, verifyPassword } from "@/lib/auth";
 import { getJwtSigningSecretBytes, isPlaceholderSecret } from "@/lib/env-secrets";
 import { generateId } from "@/utils/generator";
+import { getClientAddress } from "@/lib/client-address";
 
 export const SUPER_ADMIN_COOKIE_NAME = "super_admin_session";
 export const ROOT_SUPER_ADMIN_ID = "super-admin-root";
@@ -27,44 +26,6 @@ export interface SuperAdminSession {
   email: string;
   fullname: string;
   last_login_at?: string | null;
-}
-
-const globalForSuperAdmin = globalThis as typeof globalThis & {
-  __inventoryProSuperAdminSchemaPromise?: Promise<void> | null;
-};
-
-async function ensurePlatformSettingsTable(): Promise<void> {
-  const hasPlatformSettings = await db.schema.hasTable("platform_settings");
-  if (!hasPlatformSettings) {
-    await db.schema.createTable("platform_settings", (table) => {
-      table.string("key", 100).primary();
-      table.text("value").nullable();
-      table.string("updated_by_super_admin_id", 64).nullable();
-      table.timestamp("updated_at").nullable();
-    });
-  }
-}
-
-async function ensureSuperAdminSecurityTables(): Promise<void> {
-  if (!(await db.schema.hasTable("super_admin_sessions"))) {
-    await db.schema.createTable("super_admin_sessions", (table) => {
-      table.string("id", 64).primary();
-      table.string("super_admin_id", 64).notNullable().index();
-      table.string("token_hash", 64).notNullable().unique();
-      table.timestamp("created_at").notNullable();
-      table.timestamp("expires_at").notNullable();
-      table.timestamp("revoked_at").nullable();
-    });
-  }
-  if (!(await db.schema.hasTable("super_admin_login_attempts"))) {
-    await db.schema.createTable("super_admin_login_attempts", (table) => {
-      table.string("id", 64).primary();
-      table.string("account", 255).notNullable();
-      table.string("ip_address", 64).notNullable();
-      table.integer("succeeded").notNullable().defaultTo(0);
-      table.timestamp("created_at").notNullable().index();
-    });
-  }
 }
 
 export function getConfiguredSuperAdminSeedPassword(): {
@@ -88,29 +49,7 @@ export function getConfiguredSuperAdminSeedPassword(): {
   return { password: "SuperAdmin123!", hasExplicitEnv: false };
 }
 
-async function initSuperAdminSchema(): Promise<void> {
-  await ensureAuthSchema();
-  await ensureMultiTenantSchema();
-  if (await db.schema.hasTable("users")) {
-    await ensureSecuritySchema();
-  }
-
-  const hasTable = await db.schema.hasTable("super_admins");
-  if (!hasTable) {
-    await db.schema.createTable("super_admins", (table) => {
-      table.string("id", 64).primary();
-      table.string("username", 100).notNullable().unique();
-      table.string("email", 255).notNullable().unique();
-      table.string("password_hash", 255).notNullable();
-      table.string("fullname", 150).notNullable().defaultTo("Platform Super Admin");
-      table.timestamp("last_login_at").nullable();
-      table.timestamps(true, true);
-    });
-  }
-
-  await ensurePlatformSettingsTable();
-  await ensureSuperAdminSecurityTables();
-
+async function syncRootSuperAdmin(): Promise<void> {
   const envMobileUrl = process.env.MOBILE_API_BASE_URL?.trim();
   if (envMobileUrl) {
     const existingPlatformUrl = await db("platform_settings")
@@ -128,7 +67,7 @@ async function initSuperAdminSchema(): Promise<void> {
           });
         }
       } catch {
-        // ignore invalid env fallback during schema bootstrap
+        // An invalid address in the server settings is ignored.
       }
     }
   }
@@ -201,17 +140,16 @@ async function initSuperAdminSchema(): Promise<void> {
   }
 }
 
-export async function ensureSuperAdminSchema(): Promise<void> {
-  if (globalForSuperAdmin.__inventoryProSuperAdminSchemaPromise) {
-    return globalForSuperAdmin.__inventoryProSuperAdminSchemaPromise;
-  }
-  globalForSuperAdmin.__inventoryProSuperAdminSchemaPromise =
-    initSuperAdminSchema().catch((err) => {
-      globalForSuperAdmin.__inventoryProSuperAdminSchemaPromise = null;
-      console.error("Failed to initialize super_admins schema:", err);
-      throw err;
-    });
-  return globalForSuperAdmin.__inventoryProSuperAdminSchemaPromise;
+let rootSuperAdminSynced: Promise<void> | null = null;
+
+/** Create the Super Admin from the server settings, or match it to them, once per server start. */
+export function ensureRootSuperAdmin(): Promise<void> {
+  rootSuperAdminSynced ??= syncRootSuperAdmin().catch((error) => {
+    rootSuperAdminSynced = null;
+    console.error("Could not set up the Super Admin account:", error);
+    throw error;
+  });
+  return rootSuperAdminSynced;
 }
 
 /**
@@ -227,7 +165,7 @@ export async function getSuperAdminBootstrapState(): Promise<{
   claimAllowed: boolean;
   hasExplicitPasswordEnv: boolean;
 }> {
-  await ensureSuperAdminSchema();
+  await ensureRootSuperAdmin();
   const anyAdmin = await db("super_admins").first("id");
   const { hasExplicitEnv } = getConfiguredSuperAdminSeedPassword();
   return {
@@ -274,12 +212,7 @@ export async function getPlatformMobileConfig(): Promise<{
       .where("ps.key", MOBILE_SERVER_URL_KEY)
       .first();
   } catch {
-    await ensurePlatformSettingsTable().catch(() => {});
-    row = await db("platform_settings")
-      .select("value", "updated_at")
-      .where("key", MOBILE_SERVER_URL_KEY)
-      .first()
-      .catch(() => null);
+    // Without the database, the server settings decide.
   }
 
   const savedValue = typeof row?.value === "string" ? row.value.trim() : "";
@@ -316,7 +249,7 @@ export async function setPlatformMobileServerUrl(
   updatedAt: string | null;
   updatedBy: string | null;
 }> {
-  await ensureSuperAdminSchema();
+  await ensureRootSuperAdmin();
   const normalized = normalizePlatformServerUrl(rawUrl);
   const nowIso = new Date().toISOString();
 
@@ -406,15 +339,6 @@ export async function revokeCurrentSuperAdminSession(): Promise<void> {
     .update({ revoked_at: new Date().toISOString() });
 }
 
-async function getClientAddress(): Promise<string> {
-  const requestHeaders = await headers();
-  const address =
-    requestHeaders.get("x-real-ip") ||
-    requestHeaders.get("x-forwarded-for")?.split(",")[0] ||
-    "unknown";
-  return address.trim().slice(0, 64);
-}
-
 /**
  * Record a sign-in attempt as failed before the password is checked, so that
  * parallel guesses are counted too. Mark it with `markSuperAdminLoginSucceeded`.
@@ -423,7 +347,7 @@ export async function registerSuperAdminLoginAttempt(
   account: string,
 ): Promise<{ attemptId: string; blocked: boolean }> {
   const attemptId = generateId();
-  const ipAddress = await getClientAddress();
+  const ipAddress = (await getClientAddress()) ?? "unknown";
   const accountKey = account.slice(0, 255);
   const now = Date.now();
   const windowStart = new Date(now - LOGIN_WINDOW_MS).toISOString();
@@ -517,7 +441,7 @@ export async function removeSuperAdminCookie() {
 }
 
 export async function getSuperAdminSession(): Promise<SuperAdminSession | null> {
-  await ensureSuperAdminSchema();
+  await ensureRootSuperAdmin();
 
   const cookieStore = await cookies();
   const token = cookieStore.get(SUPER_ADMIN_COOKIE_NAME)?.value;

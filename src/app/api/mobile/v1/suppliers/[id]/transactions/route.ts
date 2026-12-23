@@ -12,6 +12,7 @@ import {
   withMobileAuth,
 } from "@/lib/mobile-api";
 import { readClientId } from "@/lib/record-sale";
+import { toCedis, toPesewas } from "@/lib/money";
 
 export const dynamic = "force-dynamic";
 
@@ -38,7 +39,9 @@ export async function POST(
             throw new HttpStatusError("Supplier not found.", 404);
           }
 
-          const totalAmount = Math.max(0, Number(body.totalAmount ?? 0));
+          const totalAmount = toCedis(
+            Math.max(0, toPesewas(body.totalAmount)),
+          );
           if (!Number.isFinite(totalAmount) || totalAmount <= 0) {
             throw new HttpStatusError(
               "Transaction total amount must be greater than zero.",
@@ -51,11 +54,13 @@ export async function POST(
             Math.max(
               0,
               body.amountPaid !== undefined
-                ? Number(body.amountPaid)
+                ? toCedis(toPesewas(body.amountPaid))
                 : totalAmount,
             ),
           );
-          const balance = Math.max(0, totalAmount - amountPaid);
+          const balance = toCedis(
+            toPesewas(totalAmount) - toPesewas(amountPaid),
+          );
           const status = balance <= 0 ? "completed" : "pending";
           const paymentMode = ["cash", "momo", "bank", "cheque"].includes(
             body.paymentMode,

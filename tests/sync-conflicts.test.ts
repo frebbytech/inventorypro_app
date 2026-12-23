@@ -4,12 +4,11 @@ import { GET as syncDeltaGet } from "@/app/api/mobile/v1/sync/delta/route";
 import db from "@/db/knex";
 import {
   createUserSession,
-  ensureAuthSchema,
+  seedInitialAdmin,
   hashPassword,
   registerWorkspaceAccount,
 } from "@/lib/auth";
 import { HttpStatusError } from "@/lib/mobile-api";
-import { ensureSecuritySchema } from "@/lib/security";
 import {
   listTenantSyncConflicts,
   resolveSyncConflict,
@@ -30,8 +29,7 @@ describe("Web Sync Conflict Reporting, Auto-Restock Resolution & Mobile Cleanup"
   let productAId = "";
 
   beforeAll(async () => {
-    await ensureAuthSchema();
-    await ensureSecuritySchema();
+    await seedInitialAdmin();
 
     const suffix = generateId("conf_test").slice(-8);
     const regA = await registerWorkspaceAccount({

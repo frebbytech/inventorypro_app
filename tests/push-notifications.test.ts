@@ -7,7 +7,7 @@ import { PATCH as businessSettingsPatch } from "@/app/api/mobile/v1/settings/bus
 import db from "@/db/knex";
 import {
   createUserSession,
-  ensureAuthSchema,
+  seedInitialAdmin,
   registerWorkspaceAccount,
 } from "@/lib/auth";
 import { normalizePaperSize } from "@/lib/mobile-api";
@@ -16,7 +16,6 @@ import {
   isValidExpoPushToken,
   setExpoPushTransportForTests,
 } from "@/lib/pushNotifications";
-import { ensureSecuritySchema } from "@/lib/security";
 import { generateId } from "@/utils/generator";
 
 describe("Mobile Push Notifications & Thermal Receipt Settings", () => {
@@ -29,8 +28,7 @@ describe("Mobile Push Notifications & Thermal Receipt Settings", () => {
   let tokenB1 = "";
 
   beforeAll(async () => {
-    await ensureAuthSchema();
-    await ensureSecuritySchema();
+    await seedInitialAdmin();
 
     const suffix = generateId("push").slice(-8);
     const regA = await registerWorkspaceAccount({

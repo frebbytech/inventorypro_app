@@ -13,7 +13,7 @@ import { generateId } from "@/utils/generator";
 import { revalidatePath } from "next/cache";
 import { getCurrentUser } from "./_actions";
 import { checkRole } from "@/utils/roles";
-import { createActivityLog } from "./activity-logs";
+import { createActivityLog } from "@/lib/activity-log";
 import { getSettings } from "./settings";
 import { sendBulkEmail } from "@/lib/email";
 import { sendBulkSms } from "@/lib/sms";

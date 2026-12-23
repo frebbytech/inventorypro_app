@@ -10,10 +10,9 @@ import {
 import db from "@/db/knex";
 import {
   createUserSession,
-  ensureAuthSchema,
+  seedInitialAdmin,
   registerWorkspaceAccount,
 } from "@/lib/auth";
-import { ensureSecuritySchema } from "@/lib/security";
 import { generateId } from "@/utils/generator";
 
 describe("Tenant Isolation & Atomic POS Checkout", () => {
@@ -23,8 +22,7 @@ describe("Tenant Isolation & Atomic POS Checkout", () => {
   let tenantBId = "";
 
   beforeAll(async () => {
-    await ensureAuthSchema();
-    await ensureSecuritySchema();
+    await seedInitialAdmin();
 
     const suffix = generateId("pos").slice(-8);
     const regA = await registerWorkspaceAccount({

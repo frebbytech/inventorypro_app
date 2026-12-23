@@ -11,6 +11,7 @@ import {
   HttpStatusError,
   withMobileAuth,
 } from "@/lib/mobile-api";
+import { toCedis, toPesewas } from "@/lib/money";
 
 export const dynamic = "force-dynamic";
 
@@ -30,8 +31,8 @@ export async function POST(
         clientMutationId: mutationId,
         endpoint: `POST:/api/mobile/v1/suppliers/transactions/${transactionId}/pay`,
         handler: async (claim) => {
-          const paymentAmount = Math.max(0, Number(body.paymentAmount ?? 0));
-          if (!Number.isFinite(paymentAmount) || paymentAmount <= 0) {
+          const payment = toPesewas(body.paymentAmount);
+          if (!Number.isFinite(payment) || payment <= 0) {
             throw new HttpStatusError(
               "Payment amount must be greater than zero.",
               400,
@@ -52,17 +53,16 @@ export async function POST(
               throw new HttpStatusError("Supplier transaction not found.", 404);
             }
 
-            const total = Number(tx.total_amount ?? 0);
-            const currentPaid = Number(tx.amount_paid ?? 0);
-            const currentBalance = Math.max(0, total - currentPaid);
+            const total = Number(tx.total_amount_pesewas ?? 0);
+            const currentPaid = Number(tx.amount_paid_pesewas ?? 0);
+            const currentBalance = total - currentPaid;
             if (currentBalance <= 0) {
               throw new HttpStatusError("Transaction balance is already settled.", 409);
             }
 
-            const applied = Math.min(currentBalance, paymentAmount);
-            const nextPaid = currentPaid + applied;
-            const nextBalance = Math.max(0, total - nextPaid);
-            const nextStatus = nextBalance <= 0 ? "completed" : "pending";
+            const nextPaid = currentPaid + Math.min(currentBalance, payment);
+            const nextBalance = total - nextPaid;
+            const nextStatus = nextBalance === 0 ? "completed" : "pending";
             const notesAppend = body.notes
               ? `${tx.notes ? `${tx.notes}\n` : ""}Payment: ${String(body.notes).trim()}`
               : tx.notes;
@@ -70,8 +70,8 @@ export async function POST(
             await trx("supplier_transactions")
               .where({ id: transactionId, tenant_id: tenantId })
               .update({
-                amount_paid: nextPaid,
-                balance: nextBalance,
+                amount_paid: toCedis(nextPaid),
+                balance: toCedis(nextBalance),
                 status: nextStatus,
                 payment_mode: body.paymentMode || tx.payment_mode,
                 notes: notesAppend,

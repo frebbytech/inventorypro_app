@@ -8,85 +8,16 @@ import {
   assertSmsProviderUrl,
   getDecryptedApiCredentials,
 } from "@/lib/api-credentials";
-import { buildEmailHtml } from "@/lib/email";
+import { buildEmailHtml, escapeHtml } from "@/lib/email";
+import { registerAttempt } from "@/lib/rate-limit";
 import type { TwoFactorMethod } from "@/types/globals";
 import { generateId } from "@/utils/generator";
-import { ensureBaseTables } from "@/lib/base-schema";
 import { getJwtSigningSecretBytes } from "@/lib/env-secrets";
 
 const OTP_EXPIRY_MINUTES = 10;
+/** In 15 minutes, for one account. */
+const MAX_CODES_SENT = 5;
 const CHALLENGE_TOKEN_AUDIENCE = "inventorypro:2fa";
-
-const globalForSecuritySchema = globalThis as typeof globalThis & {
-  __inventoryProSecuritySchemaPromise?: Promise<void> | null;
-};
-
-/**
- * Idempotently ensure 2FA columns exist on `users` and `two_factor_codes` table exists.
- */
-export async function ensureSecuritySchema(): Promise<void> {
-  if (globalForSecuritySchema.__inventoryProSecuritySchemaPromise) {
-    return globalForSecuritySchema.__inventoryProSecuritySchemaPromise;
-  }
-
-  globalForSecuritySchema.__inventoryProSecuritySchemaPromise = (async () => {
-    let hasUsers = await db.schema.hasTable("users");
-    if (!hasUsers) {
-      await ensureBaseTables(db);
-      hasUsers = await db.schema.hasTable("users");
-    }
-    if (!hasUsers) {
-      throw new Error("Users table is not initialized yet.");
-    }
-
-    const [hasEnabled, hasMethod, hasUpdatedAt] = await Promise.all([
-      db.schema.hasColumn("users", "two_factor_enabled"),
-      db.schema.hasColumn("users", "two_factor_method"),
-      db.schema.hasColumn("users", "two_factor_updated_at"),
-    ]);
-
-    if (!hasEnabled || !hasMethod || !hasUpdatedAt) {
-      await db.schema.alterTable("users", (table) => {
-        if (!hasEnabled) {
-          table.boolean("two_factor_enabled").notNullable().defaultTo(false);
-        }
-        if (!hasMethod) {
-          table.string("two_factor_method", 20).notNullable().defaultTo("email");
-        }
-        if (!hasUpdatedAt) {
-          table.timestamp("two_factor_updated_at").nullable();
-        }
-      });
-    }
-
-    const hasCodesTable = await db.schema.hasTable("two_factor_codes");
-    if (!hasCodesTable) {
-      await db.schema.createTable("two_factor_codes", (table) => {
-        table.string("id", 64).primary();
-        table.string("tenant_id", 64).notNullable().defaultTo("default-tenant").index();
-        table.string("user_id", 64).notNullable().index();
-        table.string("code_hash", 128).notNullable();
-        table.string("method", 20).notNullable().defaultTo("email");
-        table.integer("attempts").notNullable().defaultTo(0);
-        table.timestamp("expires_at").notNullable();
-        table.timestamp("consumed_at").nullable();
-        table.timestamp("created_at").defaultTo(db.fn.now());
-      });
-    } else {
-      const hasCodeTenant = await db.schema.hasColumn("two_factor_codes", "tenant_id");
-      if (!hasCodeTenant) {
-        await db.schema.alterTable("two_factor_codes", (table) => {
-          table.string("tenant_id", 64).notNullable().defaultTo("default-tenant").index();
-        });
-      }
-    }
-  })().catch((err) => {
-    globalForSecuritySchema.__inventoryProSecuritySchemaPromise = null;
-    throw err;
-  });
-
-  return globalForSecuritySchema.__inventoryProSecuritySchemaPromise;
-}
 
 export function normalizeTwoFactorMethod(value: unknown): TwoFactorMethod {
   return value === "sms" ? "sms" : "email";
@@ -206,8 +137,6 @@ export async function issueAndSendTwoFactorCode(user: {
   maskedTarget?: string;
   error?: string;
 }> {
-  await ensureSecuritySchema();
-
   const tenantId = String(user.tenant_id || "default-tenant");
   const method = normalizeTwoFactorMethod(user.two_factor_method);
   const target =
@@ -245,6 +174,15 @@ export async function issueAndSendTwoFactorCode(user: {
     };
   }
 
+  const sending = await registerAttempt("code_sent", user.id, MAX_CODES_SENT);
+  if (!sending.allowed) {
+    return {
+      success: false,
+      method,
+      error: "Too many verification codes were sent. Wait 15 minutes and try again.",
+    };
+  }
+
   const code = generateOtpCode();
   const codeId = generateId();
   const expiresAt = new Date(
@@ -279,15 +217,18 @@ export async function issueAndSendTwoFactorCode(user: {
         auth: { user: creds!.smtp.user, pass: creds!.smtp.pass },
       });
 
-      const from = `"${creds!.smtp.fromName || "Inventory Pro"}" <${creds!.smtp.fromEmail}>`;
+      const from = {
+        name: creds!.smtp.fromName || "Inventory Pro",
+        address: creds!.smtp.fromEmail,
+      };
 
       const html = buildEmailHtml({
         businessName,
         logoUrl,
         title: "Your two-factor verification code",
         bodyHtml: `
-          <p>Hi ${user.firstname || user.username},</p>
-          <p>Use the verification code below to finish signing in to your ${businessName} account:</p>
+          <p>Hi ${escapeHtml(user.firstname || user.username)},</p>
+          <p>Use the verification code below to finish signing in to your ${escapeHtml(businessName)} account:</p>
           <p style="font-size:28px;font-weight:bold;letter-spacing:6px;text-align:center;margin:24px 0;">${code}</p>
           <p>This code expires in ${OTP_EXPIRY_MINUTES} minutes. If you didn't attempt to sign in, please notify your administrator immediately.</p>
         `,

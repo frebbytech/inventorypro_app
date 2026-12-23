@@ -4,36 +4,13 @@
 import db from "@/db/knex";
 import { Settings, UpdateSettingsInput, Result } from "@/types/globals";
 import { revalidatePath } from "next/cache";
-import { getCurrentUser, getUser } from "./_actions";
+import { getCurrentUser } from "./_actions";
 import { buildDefaultSettingsRow } from "@/lib/auth";
 import { DEFAULT_TENANT_ID } from "@/lib/tenant";
 import { emitSyncEvent } from "@/lib/sync-bus";
+import { settingsUpdateSchema } from "@/lib/settings-schema";
+import { createAuditLog } from "@/lib/audit";
 import { parseMemberSaleAlertChannels } from "@/lib/mobile-api";
-
-/**
- * Get settings for a user's workspace by userId.
- */
-export async function getSettingsById(
-  userId: string,
-): Promise<Result<Settings>> {
-  try {
-    const userRes = await getUser(userId);
-    if (!userRes.success || !userRes.data) {
-      return Result.fail("Unauthorized");
-    }
-
-    const tenantId = userRes.data.tenant_id || DEFAULT_TENANT_ID;
-    const settings = await db("settings")
-      .where("tenant_id", tenantId)
-      .orderByRaw("CASE WHEN user_id = ? THEN 0 ELSE 1 END", [userId])
-      .first();
-
-    return Result.ok(settings);
-  } catch (error: any) {
-    console.error("Failed to fetch settings:", error);
-    return Result.fail(error?.message || "Failed to fetch settings");
-  }
-}
 
 export async function getSettings(): Promise<Result<Settings>> {
   try {
@@ -82,8 +59,11 @@ export async function updateSettings(
     }
 
     const tenantId = currentUser.tenant_id;
-    const payload: Record<string, any> = { ...input };
-    delete payload.old_business_name;
+    const parsed = settingsUpdateSchema.safeParse(input);
+    if (!parsed.success) {
+      return Result.fail(parsed.error.issues[0]?.message || "Check the settings.");
+    }
+    const payload: Record<string, any> = { ...parsed.data };
 
     const isThemeOnlyUpdate =
       Object.keys(payload).length > 0 &&
@@ -138,6 +118,21 @@ export async function updateSettings(
         ...payload,
         updated_at: new Date().toISOString(),
       });
+
+    if (!isThemeOnlyUpdate) {
+      const changed = Object.keys(payload).filter(
+        (key) => key !== "logo" && String(existing[key] ?? "") !== String(payload[key] ?? ""),
+      );
+      if (changed.length > 0) {
+        await createAuditLog({
+          entity_type: "settings",
+          entity_id: String(existing.id),
+          action: "update",
+          old_values: Object.fromEntries(changed.map((key) => [key, existing[key]])),
+          new_values: Object.fromEntries(changed.map((key) => [key, payload[key]])),
+        });
+      }
+    }
 
     if (payload.business_name && String(payload.business_name).trim()) {
       await db("tenants")

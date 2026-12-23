@@ -1,6 +1,5 @@
 import "server-only";
 import db from "@/db/knex";
-import { applyMultiTenantSchema } from "@/lib/tenant-schema";
 import { generateId } from "@/utils/generator";
 
 const EXPO_PUSH_ENDPOINT = "https://exp.host/--/api/v2/push/send";
@@ -75,7 +74,6 @@ export async function registerMobilePushToken(params: {
   platform?: string;
   deviceName?: string | null;
 }): Promise<{ id: string; token: string; platform: string }> {
-  await applyMultiTenantSchema(db);
 
   const cleanToken = params.token.trim();
   if (!isValidExpoPushToken(cleanToken)) {
@@ -137,7 +135,6 @@ export async function unregisterMobilePushToken(params: {
   userId: string;
   token?: string | null;
 }): Promise<number> {
-  await applyMultiTenantSchema(db);
   const nowIso = new Date().toISOString();
 
   let query = db("mobile_push_tokens").where({
@@ -203,7 +200,6 @@ export async function dispatchExpoPushNotifications(params: {
     return { attempted: 0, sent: 0, deactivatedTokens: 0, skippedReason: "test_env" };
   }
 
-  await applyMultiTenantSchema(db);
 
   const settingsRow = await db("settings")
     .where({ tenant_id: params.tenantId })

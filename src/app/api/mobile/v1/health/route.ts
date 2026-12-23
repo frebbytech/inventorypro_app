@@ -14,11 +14,6 @@ export async function GET() {
       latencyMs: db.latencyMs,
       timestamp: new Date().toISOString(),
     },
-    {
-      status: db.connected ? 200 : 503,
-      headers: {
-        "Access-Control-Allow-Origin": "*",
-      },
-    },
+    { status: db.connected ? 200 : 503 },
   );
 }

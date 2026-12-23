@@ -13,10 +13,10 @@ import {
   verifyJWT,
   type SessionTokenPayload,
 } from "@/lib/auth";
-import { createTwoFactorChallengeToken, ensureSecuritySchema } from "@/lib/security";
+import { createTwoFactorChallengeToken } from "@/lib/security";
 import {
   createSuperAdminSession,
-  ensureSuperAdminSchema,
+  ensureRootSuperAdmin,
   getSuperAdminSession,
   SUPER_ADMIN_COOKIE_NAME,
 } from "@/lib/super-admin";
@@ -50,7 +50,6 @@ function signedInUserId(token: string): Promise<string | undefined> {
 
 describe("store sessions", () => {
   beforeAll(async () => {
-    await ensureSecuritySchema();
   });
 
   it("does not accept a two-factor challenge as a signed-in session", async () => {
@@ -69,7 +68,7 @@ describe("store sessions", () => {
   });
 
   it("does not accept a Super Admin token as a store session", async () => {
-    await ensureSuperAdminSchema();
+    await ensureRootSuperAdmin();
     const token = await createSuperAdminSession({
       superAdminId: "super-admin-root",
       username: "superadmin",
@@ -128,7 +127,7 @@ describe("store sessions", () => {
 
 describe("Super Admin sign-in", () => {
   beforeAll(async () => {
-    await ensureSuperAdminSchema();
+    await ensureRootSuperAdmin();
   });
 
   it("ends the session on the server when signing out", async () => {

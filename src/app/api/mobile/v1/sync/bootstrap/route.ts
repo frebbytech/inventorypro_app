@@ -1,6 +1,5 @@
 import { NextResponse } from "next/server";
 import db from "@/db/knex";
-import { ensureSecuritySchema } from "@/lib/security";
 import { getLatestTenantCursor } from "@/lib/sync-bus";
 import {
   getTenantStoreProfile,
@@ -9,9 +8,9 @@ import {
   mapSessionUserToMobile,
   normalizeUtcTimestamp,
   parseDbBool,
-  parseSaleDetails,
   withMobileAuth,
 } from "@/lib/mobile-api";
+import { parseSaleDetails } from "@/lib/sale-details";
 
 export const dynamic = "force-dynamic";
 
@@ -27,7 +26,6 @@ function serializeAuditValue(val: unknown): string | null {
 
 export async function GET(req: Request) {
   return withMobileAuth(req, async ({ session, tenantId }) => {
-    await ensureSecuritySchema();
     const isAdmin = session.role === "admin";
     const userTwoFactor = await getUserTwoFactorFlags(session.id);
 

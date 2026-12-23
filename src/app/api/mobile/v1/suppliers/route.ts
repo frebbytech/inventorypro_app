@@ -31,8 +31,8 @@ export async function GET(req: Request) {
         .select(
           "supplier_id",
           db.raw("COUNT(*) as order_count"),
-          db.raw("COALESCE(SUM(total_amount), 0) as total_purchases"),
-          db.raw("COALESCE(SUM(balance), 0) as outstanding_balance"),
+          db.raw("COALESCE(SUM(total_amount_pesewas), 0) / 100.0 as total_purchases"),
+          db.raw("COALESCE(SUM(balance_pesewas), 0) / 100.0 as outstanding_balance"),
           db.raw("MAX(transaction_date) as last_order_at"),
         ),
     ]);

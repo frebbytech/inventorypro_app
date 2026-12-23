@@ -13,7 +13,7 @@ import {
 } from "@/lib/ops";
 import { isPrivateOrLoopbackHost } from "@/lib/network-hosts";
 import { assertProductionSettings } from "@/lib/startup-checks";
-import { ensureAuthSchema } from "@/lib/auth";
+import { seedInitialAdmin } from "@/lib/auth";
 import { getJwtSigningSecretBytes } from "@/lib/env-secrets";
 import { decrypt, encrypt } from "@/lib/encryption";
 import { registerMobilePushToken } from "@/lib/pushNotifications";
@@ -23,12 +23,11 @@ import {
   ROOT_SUPER_ADMIN_ID,
 } from "@/lib/super-admin";
 import { claimInitialSuperAdmin } from "@/actions/super-admin";
-import { DEFAULT_TENANT_ID, ensureMultiTenantSchema } from "@/lib/tenant";
+import { DEFAULT_TENANT_ID } from "@/lib/tenant";
 
 describe("Production Ops & Cloud Account Binding", () => {
   beforeAll(async () => {
-    await ensureAuthSchema();
-    await ensureMultiTenantSchema();
+    await seedInitialAdmin();
   });
 
   it("returns database-aware readiness from /api/health and /api/mobile/v1/health", async () => {

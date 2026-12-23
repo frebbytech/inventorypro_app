@@ -1,8 +1,8 @@
 import type { Knex } from "knex";
 
-export const DEFAULT_TENANT_ID = "default-tenant";
-export const DEFAULT_TENANT_NAME = "Inventory Pro";
-export const DEFAULT_TENANT_SLUG = "inventory-pro";
+const DEFAULT_TENANT_ID = "default-tenant";
+const DEFAULT_TENANT_NAME = "Inventory Pro";
+const DEFAULT_TENANT_SLUG = "inventory-pro";
 
 const TENANT_SCOPED_TABLES = [
   "users",
@@ -28,24 +28,6 @@ const TENANT_SCOPED_TABLES = [
   "user_sessions",
   "two_factor_codes",
 ] as const;
-
-export function normalizeSlug(raw: string): string {
-  const cleaned = raw
-    .toLowerCase()
-    .trim()
-    .replace(/[^a-z0-9]+/g, "-")
-    .replace(/^-+|-+$/g, "");
-  return cleaned || `store-${Date.now().toString(36)}`;
-}
-
-export function normalizeTenantAccessMode(
-  raw: unknown,
-): "both" | "mobile_only" | "web_only" {
-  if (raw === "mobile_only" || raw === "web_only" || raw === "both") {
-    return raw;
-  }
-  return "both";
-}
 
 async function addColumnIfMissing(
   knexOrDb: Knex,
@@ -79,7 +61,7 @@ export function hasLegacySettingsChannelCheck(sql: string): boolean {
   );
 }
 
-export async function rebuildSettingsWithoutLegacyChannelCheck(
+async function rebuildSettingsWithoutLegacyChannelCheck(
   knexOrDb: Knex,
 ): Promise<void> {
   const settingsSql = await getSqliteTableSql(knexOrDb, "settings");
@@ -454,7 +436,7 @@ async function rebuildTableWithCompositeUnique(knexOrDb: Knex) {
     .catch(() => {});
 }
 
-export async function rebuildTenantScopedViews(knexOrDb: Knex): Promise<void> {
+async function rebuildTenantScopedViews(knexOrDb: Knex): Promise<void> {
   const sampleViewRow = await knexOrDb("sqlite_master")
     .where({ type: "view", name: "v_product_catalog" })
     .first("sql")
@@ -501,6 +483,11 @@ export async function rebuildTenantScopedViews(knexOrDb: Knex): Promise<void> {
     }
   }
 
+  await createTenantScopedViews(knexOrDb);
+}
+
+/** All views as they were before migration 20261223130000. */
+export async function createTenantScopedViews(knexOrDb: Knex): Promise<void> {
   const viewsToDrop = [
     "v_user_sessions",
     "v_unified_transactions",
