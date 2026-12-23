@@ -28,13 +28,14 @@ export async function PATCH(
       tenantId,
       clientMutationId: mutationId,
       endpoint: `PATCH:/api/mobile/v1/products/${id}/stock`,
-      handler: async () => {
+      handler: async (claim) => {
         const nowIso = new Date().toISOString();
         const eventsToPublish: SyncEventRecord[] = [];
         let actualDelta = 0;
 
         const trx = await db.transaction();
         try {
+          await claim(trx);
           if (typeof body.delta === "number" && Number.isFinite(body.delta)) {
             const delta = Math.trunc(body.delta);
             actualDelta = delta;

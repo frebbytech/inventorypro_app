@@ -11,7 +11,7 @@ import {
   HttpStatusError,
   withMobileAuth,
 } from "@/lib/mobile-api";
-import { generateId } from "@/utils/generator";
+import { readClientId } from "@/lib/record-sale";
 
 export const dynamic = "force-dynamic";
 
@@ -37,7 +37,7 @@ export async function POST(req: Request) {
         tenantId,
         clientMutationId: mutationId,
         endpoint: "POST:/api/mobile/v1/categories",
-        handler: async () => {
+        handler: async (claim) => {
           const name = String(body.name ?? "").trim();
           if (!name) {
             throw new HttpStatusError("Category name is required.", 400);
@@ -51,7 +51,7 @@ export async function POST(req: Request) {
             throw new HttpStatusError("Category already exists.", 409);
           }
 
-          const id = generateId();
+          const id = readClientId(body.id);
           const nowIso = new Date().toISOString();
           const isActive = body.isActive !== false ? 1 : 0;
           const description = body.description ? String(body.description).trim() : "";
@@ -59,6 +59,7 @@ export async function POST(req: Request) {
 
           const trx = await db.transaction();
           try {
+            await claim(trx);
             await trx("product_categories").insert({
               id,
               tenant_id: tenantId,

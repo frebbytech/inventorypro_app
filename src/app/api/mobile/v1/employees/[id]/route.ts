@@ -157,7 +157,7 @@ export async function PATCH(
         tenantId,
         clientMutationId: mutationId,
         endpoint: `PATCH:/api/mobile/v1/employees/${id}`,
-        handler: async () => {
+        handler: async (claim) => {
           const existing = await db("users")
             .where({ id, tenant_id: tenantId })
             .first();
@@ -198,6 +198,7 @@ export async function PATCH(
           const eventsToPublish: SyncEventRecord[] = [];
           const trx = await db.transaction();
           try {
+            await claim(trx);
             await trx("users")
               .where({ id, tenant_id: tenantId })
               .update(updates);

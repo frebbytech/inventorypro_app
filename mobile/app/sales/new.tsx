@@ -420,6 +420,7 @@ export default function NewSaleScreen() {
         items: cart.map((line) => ({
           productId: line.product.id,
           quantity: line.quantity,
+          unitPrice: line.product.unitPrice,
         })),
       });
       void hapticSuccess();
@@ -437,6 +438,8 @@ export default function NewSaleScreen() {
       });
     } catch (err) {
       void hapticError();
+      // The store may have refused an old price or stock count, so show the new ones.
+      void loadProducts(true);
       const normalized = normalizeError(err, {
         fallback: "Could not complete this sale right now. Please try again.",
         context: "sales-new.completeSale",

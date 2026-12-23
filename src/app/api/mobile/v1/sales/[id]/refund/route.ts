@@ -29,7 +29,7 @@ export async function POST(
       tenantId,
       clientMutationId: mutationId,
       endpoint: `POST:/api/mobile/v1/sales/${id}/refund`,
-      handler: async () => {
+      handler: async (claim) => {
         const restockItems = body.restockItems !== false;
         const reason = body.reason ? String(body.reason).trim() : "Customer refund";
         const nowIso = new Date().toISOString();
@@ -37,6 +37,7 @@ export async function POST(
 
         const trx = await db.transaction();
         try {
+          await claim(trx);
           const sale = await trx("sales")
             .where({ id, tenant_id: tenantId })
             .first();

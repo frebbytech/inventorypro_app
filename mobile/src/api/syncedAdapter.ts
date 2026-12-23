@@ -1,4 +1,5 @@
 import { ensureDbReady } from "@/db/client";
+import { generateId, generateReceiptNumber } from "@/db/crypto";
 import {
   adjustProductStock as dbAdjustProductStock,
   bulkCreateProducts as dbBulkCreateProducts,
@@ -249,7 +250,8 @@ export class SyncedApiClient implements AuthenticatedApiClient {
     );
   }
 
-  createCategory(input: CreateCategoryInput): Promise<CategoryItem> {
+  createCategory(details: CreateCategoryInput): Promise<CategoryItem> {
+    const input = { ...details, id: generateId("cat") };
     return this.writeWithOutbox({
       entityType: "category",
       operation: "create",
@@ -309,7 +311,7 @@ export class SyncedApiClient implements AuthenticatedApiClient {
   }
 
   createProduct(input: CreateProductInput): Promise<ProductItem> {
-    const payload: CreateProductInput = { ...input };
+    const payload: CreateProductInput = { ...input, id: generateId("prod") };
     return this.writeWithOutbox({
       entityType: "product",
       operation: "create",
@@ -357,8 +359,9 @@ export class SyncedApiClient implements AuthenticatedApiClient {
   }
 
   bulkCreateProducts(
-    items: CreateProductInput[],
+    newItems: CreateProductInput[],
   ): Promise<BulkImportProductsResult> {
+    const items = newItems.map((item) => ({ ...item, id: generateId("prod") }));
     return this.writeWithOutbox({
       entityType: "product",
       operation: "bulk_create",
@@ -438,17 +441,27 @@ export class SyncedApiClient implements AuthenticatedApiClient {
     );
   }
 
-  createSale(input: CreateSaleInput): Promise<SaleReceiptDetail> {
+  async createSale(details: CreateSaleInput): Promise<SaleReceiptDetail> {
+    const now = new Date();
+    // One set of details for both copies: the receipt handed to the customer has to
+    // match what the server saves, also when the sale is sent hours later.
+    const sale: CreateSaleInput = {
+      ...details,
+      id: generateId("sale"),
+      receiptNo: generateReceiptNumber(now),
+      saleDate: now.toISOString(),
+      taxRate: getStoreProfile(await ensureDbReady()).taxRate,
+    };
     return this.writeWithOutbox({
       entityType: "sale",
       operation: "create",
       endpoint: "/api/mobile/v1/sales",
       method: "POST",
-      payload: input,
-      onlineCall: (id) => this.http.createSale(input, id),
+      payload: { ...sale, recordedOffline: true },
+      onlineCall: (id) => this.http.createSale(sale, id),
       offlineCall: async () =>
         dbCreateSale(await ensureDbReady(), {
-          ...input,
+          ...sale,
           userId: await this.requireLocalActorUserId(),
         }),
     });
@@ -495,7 +508,8 @@ export class SyncedApiClient implements AuthenticatedApiClient {
     );
   }
 
-  createCustomer(input: CreateCustomerInput): Promise<CustomerItem> {
+  createCustomer(details: CreateCustomerInput): Promise<CustomerItem> {
+    const input = { ...details, id: generateId("cust") };
     return this.writeWithOutbox({
       entityType: "customer",
       operation: "create",
@@ -545,7 +559,8 @@ export class SyncedApiClient implements AuthenticatedApiClient {
     );
   }
 
-  createSupplier(input: CreateSupplierInput): Promise<SupplierItem> {
+  createSupplier(details: CreateSupplierInput): Promise<SupplierItem> {
+    const input = { ...details, id: generateId("sup") };
     return this.writeWithOutbox({
       entityType: "supplier",
       operation: "create",
@@ -582,8 +597,9 @@ export class SyncedApiClient implements AuthenticatedApiClient {
   }
 
   recordSupplierTransaction(
-    input: CreateSupplierTransactionInput,
+    details: CreateSupplierTransactionInput,
   ): Promise<SupplierTransactionSummary> {
+    const input = { ...details, id: generateId("stx") };
     return this.writeWithOutbox({
       entityType: "supplier_transaction",
       operation: "create",

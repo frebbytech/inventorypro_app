@@ -13,7 +13,7 @@ import {
   mapProductRow,
   withMobileAuth,
 } from "@/lib/mobile-api";
-import { generateId } from "@/utils/generator";
+import { readClientId } from "@/lib/record-sale";
 
 export const dynamic = "force-dynamic";
 
@@ -74,7 +74,7 @@ export async function POST(req: Request) {
         tenantId,
         clientMutationId: mutationId,
         endpoint: "POST:/api/mobile/v1/products",
-        handler: async () => {
+        handler: async (claim) => {
           const name = String(body.name ?? "").trim();
           if (!name) {
             throw new HttpStatusError("Product name is required.", 400);
@@ -95,11 +95,12 @@ export async function POST(req: Request) {
           const description = String(body.description ?? "").trim();
           const isActive = body.active !== false ? 1 : 0;
           const nowIso = new Date().toISOString();
-          const id = generateId();
+          const id = readClientId(body.id);
           const eventsToPublish: SyncEventRecord[] = [];
 
           const trx = await db.transaction();
           try {
+            await claim(trx);
             const cat = await ensureCategoryIdForTenant(
               trx as any,
               tenantId,

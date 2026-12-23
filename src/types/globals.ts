@@ -1030,7 +1030,8 @@ export interface TotalCounts {
 }
 
 export interface InsertSales {
-  receipt_number: string;
+  /** Names one checkout, so that trying the payment again cannot save it twice. */
+  checkout_id: string;
   customer: { name: string; phonenumber?: string };
   total_amount: number;
   payment_mode?: PaymentMode;

@@ -1,5 +1,6 @@
 import { and, asc, desc, eq, inArray, isNull, ne, or, sql } from "drizzle-orm";
 import { reclaimSqliteSpace, type ExpoSqliteDrizzleDb } from "./client";
+import { CLOUD_ACCOUNT_PASSWORD } from "./offlineStore";
 import { generateId } from "./crypto";
 import {
   auditLogs,
@@ -149,6 +150,7 @@ export function exportLocalDataForMerge(db: ExpoSqliteDrizzleDb): SyncMergePaylo
         quantity: Number(r.quantity),
         restockDate: r.restockDate,
         createdAt: r.createdAt,
+        isOpeningStock: r.notes?.startsWith("Opening stock") ?? false,
       })),
     sales: saleRows.map((s) => {
       const cust = customerById.get(s.customerId);
@@ -243,7 +245,7 @@ export function replaceLocalSnapshotWithCloud(
           id: snapshot.user.id,
           username: snapshot.user.username,
           email: currentUserEmail,
-          passwordHash: "synced-cloud-account",
+          passwordHash: CLOUD_ACCOUNT_PASSWORD,
           firstname: snapshot.user.firstname || "",
           lastname: snapshot.user.lastname || "",
           phonenumber: snapshot.user.phonenumber ?? null,
@@ -303,7 +305,7 @@ export function replaceLocalSnapshotWithCloud(
           id: emp.id,
           username: uname,
           email: uemail,
-          passwordHash: "synced-cloud-account",
+          passwordHash: CLOUD_ACCOUNT_PASSWORD,
           firstname: emp.firstname || "",
           lastname: emp.lastname || "",
           phonenumber: emp.phonenumber ?? null,
@@ -1618,7 +1620,7 @@ function upsertEmployeeTx(
         id,
         username: safeUsername,
         email: safeEmail,
-        passwordHash: "synced-cloud-account",
+        passwordHash: CLOUD_ACCOUNT_PASSWORD,
         firstname: patch.firstname ?? "",
         lastname: patch.lastname ?? "",
         phonenumber: patch.phonenumber ?? null,

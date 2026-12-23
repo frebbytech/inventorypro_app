@@ -3,6 +3,7 @@ import { EventEmitter } from "node:events";
 import type { Knex } from "knex";
 import db from "@/db/knex";
 import { generateId } from "@/utils/generator";
+import { HttpStatusError } from "@/lib/mobile-error";
 import { ensureMultiTenantSchema } from "@/lib/tenant";
 
 export type SyncEntityType =
@@ -161,6 +162,8 @@ export async function readSyncEventsSince(
   limit: number = 500,
 ): Promise<{
   events: SyncEventRecord[];
+  /** True when the store has more events after the last one returned. */
+  hasMore: boolean;
   latestCursor: number;
   oldestAvailableCursor: number;
 }> {
@@ -203,6 +206,7 @@ export async function readSyncEventsSince(
 
   return {
     events,
+    hasMore: events.length === limit,
     latestCursor: Number(bounds?.maxCursor) || 0,
     oldestAvailableCursor: Number(bounds?.minCursor) || 0,
   };
@@ -217,52 +221,112 @@ export async function getLatestTenantCursor(tenantId: string): Promise<number> {
   return Number(row?.maxCursor) || 0;
 }
 
+/**
+ * Store the request's key with the change itself. Call it in the handler's
+ * transaction, so that the two are saved together or not at all. `summary` is what
+ * a repeat is told if the server stops before it stores the full answer.
+ */
+export type ClaimMutation = (
+  trx: Knex | Knex.Transaction,
+  summary?: Record<string, unknown>,
+) => Promise<void>;
+
+interface StoredAnswer<T> {
+  replay: true;
+  statusCode: number;
+  body: T;
+}
+
+async function findStoredAnswer<T>(
+  tenantId: string,
+  key: string,
+  endpoint: string,
+): Promise<StoredAnswer<T> | null> {
+  const existing = await db("idempotency_keys")
+    .where({ tenant_id: tenantId, client_mutation_id: key })
+    .first("endpoint", "status_code", "response_json");
+  if (!existing) return null;
+  if (existing.endpoint !== endpoint) {
+    throw new HttpStatusError(
+      "This request ID was already used for another change.",
+      422,
+    );
+  }
+  let body: unknown = { ok: true };
+  try {
+    body = JSON.parse(existing.response_json);
+  } catch {
+    // The change was saved, only its answer is unreadable. Never run it again.
+  }
+  return {
+    replay: true,
+    statusCode: Number(existing.status_code) || 200,
+    body: body as T,
+  };
+}
+
+/**
+ * Run a change at most once for each request ID, also when the same request
+ * arrives twice at the same moment.
+ */
 export async function runWithIdempotency<T>(opts: {
   tenantId: string;
   clientMutationId?: string | null;
   endpoint: string;
-  handler: () => Promise<{ statusCode?: number; body: T }>;
+  handler: (claim: ClaimMutation) => Promise<{ statusCode?: number; body: T }>;
 }): Promise<{ replay: boolean; statusCode: number; body: T }> {
+  const { tenantId, endpoint } = opts;
   const key = opts.clientMutationId?.trim();
   if (!key) {
-    const res = await opts.handler();
+    const res = await opts.handler(async () => {});
     return { replay: false, statusCode: res.statusCode ?? 200, body: res.body };
   }
 
   await ensureMultiTenantSchema();
 
-  const existing = await db("idempotency_keys")
-    .where({ tenant_id: opts.tenantId, client_mutation_id: key })
-    .first();
+  const stored = await findStoredAnswer<T>(tenantId, key, endpoint);
+  if (stored) return stored;
 
-  if (existing) {
-    try {
-      return {
-        replay: true,
-        statusCode: Number(existing.status_code) || 200,
-        body: JSON.parse(existing.response_json) as T,
-      };
-    } catch {
-      // Fall through if corrupted
-    }
+  const claim: ClaimMutation = async (trx, summary = { ok: true }) => {
+    await trx("idempotency_keys").insert({
+      id: generateId(),
+      tenant_id: tenantId,
+      client_mutation_id: key,
+      endpoint,
+      status_code: 200,
+      response_json: JSON.stringify(summary),
+      created_at: new Date().toISOString(),
+    });
+  };
+
+  let result: { statusCode?: number; body: T };
+  try {
+    result = await opts.handler(claim);
+  } catch (err) {
+    // The same request may have finished in the meantime, or this one was saved
+    // and failed afterwards. Either way the change exists, so report it as done.
+    const saved = await findStoredAnswer<T>(tenantId, key, endpoint);
+    if (saved) return saved;
+    throw err;
   }
 
-  const result = await opts.handler();
   const statusCode = result.statusCode ?? 200;
-
   if (statusCode >= 200 && statusCode < 300) {
+    const answer = {
+      status_code: statusCode,
+      response_json: JSON.stringify(result.body),
+    };
     await db("idempotency_keys")
       .insert({
         id: generateId(),
-        tenant_id: opts.tenantId,
+        tenant_id: tenantId,
         client_mutation_id: key,
-        endpoint: opts.endpoint,
-        status_code: statusCode,
-        response_json: JSON.stringify(result.body),
+        endpoint,
+        ...answer,
         created_at: new Date().toISOString(),
       })
       .onConflict(["tenant_id", "client_mutation_id"])
-      .ignore()
+      .merge(answer)
       .catch(() => {});
   }
 

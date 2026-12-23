@@ -58,7 +58,9 @@ export async function POST(req: Request) {
         tenantId,
         clientMutationId: mutationId,
         endpoint: "POST:/api/mobile/v1/messages",
-        handler: async () => {
+        handler: async (claim) => {
+          // Before sending: a repeat must not send, and pay for, the messages twice.
+          await claim(db);
           const res = await sendBroadcastMessage({
             recipientGroup: body.recipientGroup,
             channel: body.channel,
@@ -68,6 +70,10 @@ export async function POST(req: Request) {
           });
 
           if (!res.success || !res.data) {
+            // Nothing was sent, so the same message may be tried again.
+            await db("idempotency_keys")
+              .where({ tenant_id: tenantId, client_mutation_id: mutationId ?? "" })
+              .del();
             throw new HttpStatusError(
               sanitizeServerMessage(
                 res.message,

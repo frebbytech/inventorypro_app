@@ -24,7 +24,12 @@ export async function GET(req: Request) {
 
     return NextResponse.json({
       events: enriched,
-      latestCursor: result.latestCursor,
+      hasMore: result.hasMore,
+      // On a full page, stop at its last event. Phones save this position, and older
+      // apps that ask only once then get the next page on their next check.
+      latestCursor: result.hasMore
+        ? result.events[result.events.length - 1].cursor
+        : result.latestCursor,
       oldestAvailableCursor: result.oldestAvailableCursor,
       resetRequired,
     });

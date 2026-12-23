@@ -904,6 +904,26 @@ export async function rebuildTenantScopedViews(knexOrDb: Knex): Promise<void> {
     LEFT JOIN users u ON st.user_id = u.id;`);
 }
 
+const UNIQUE_RECEIPT_INDEX = "sales_uq_tenant_receipt";
+
+/**
+ * Older versions could give two sales the same receipt number. Those numbers are on
+ * printed receipts, so they stay as they are, and the rule covers sales saved from
+ * the moment it is added.
+ */
+async function ensureUniqueReceiptNumbers(knexOrDb: Knex): Promise<void> {
+  // For looking a number up among all sales, which the unique index cannot serve.
+  await knexOrDb.raw(
+    `CREATE INDEX IF NOT EXISTS sales_idx_tenant_receipt
+     ON sales(tenant_id, receipt_number)`,
+  );
+  await knexOrDb.raw(
+    `CREATE UNIQUE INDEX IF NOT EXISTS ${UNIQUE_RECEIPT_INDEX}
+     ON sales(tenant_id, receipt_number)
+     WHERE created_at >= '${new Date().toISOString()}'`,
+  );
+}
+
 export async function applyMultiTenantSchema(knexOrDb: Knex): Promise<void> {
   const hasUsers = await knexOrDb.schema.hasTable("users");
   if (!hasUsers) return;
@@ -923,6 +943,7 @@ export async function applyMultiTenantSchema(knexOrDb: Knex): Promise<void> {
       hasSettingsMemberSaleAlertEnabled,
       hasSettingsMemberSaleAlertChannels,
       hasUserSessionsTenant,
+      receiptIndexRow,
       vCatalogRow,
       settingsTableRow,
       defaultTenant,
@@ -938,6 +959,9 @@ export async function applyMultiTenantSchema(knexOrDb: Knex): Promise<void> {
       knexOrDb.schema.hasColumn("settings", "member_sale_alert_enabled"),
       knexOrDb.schema.hasColumn("settings", "member_sale_alert_channels"),
       knexOrDb.schema.hasColumn("user_sessions", "tenant_id"),
+      knexOrDb("sqlite_master")
+        .where({ type: "index", name: UNIQUE_RECEIPT_INDEX })
+        .first("name"),
       knexOrDb("sqlite_master")
         .where({ type: "view", name: "v_product_catalog" })
         .first("sql"),
@@ -961,6 +985,7 @@ export async function applyMultiTenantSchema(knexOrDb: Knex): Promise<void> {
       hasSettingsMemberSaleAlertEnabled &&
       hasSettingsMemberSaleAlertChannels &&
       hasUserSessionsTenant &&
+      receiptIndexRow &&
       defaultTenant?.id &&
       !hasLegacySettingsChannelCheck(settingsSql) &&
       catalogSql.includes("tenant_id") &&
@@ -1050,6 +1075,14 @@ export async function applyMultiTenantSchema(knexOrDb: Knex): Promise<void> {
       table.unique(["tenant_id", "client_mutation_id"], {
         indexName: "idempotency_uq_tenant_mutation",
       });
+    });
+  }
+
+  const hasReceiptCounters = await knexOrDb.schema.hasTable("receipt_counters");
+  if (!hasReceiptCounters) {
+    await knexOrDb.schema.createTable("receipt_counters", (table) => {
+      table.string("tenant_id", 64).primary();
+      table.integer("last_number").notNullable().defaultTo(0);
     });
   }
 
@@ -1250,4 +1283,5 @@ export async function applyMultiTenantSchema(knexOrDb: Knex): Promise<void> {
   await rebuildSettingsWithoutLegacyChannelCheck(knexOrDb);
   await rebuildTableWithCompositeUnique(knexOrDb);
   await rebuildTenantScopedViews(knexOrDb);
+  await ensureUniqueReceiptNumbers(knexOrDb);
 }

@@ -25,7 +25,12 @@ import {
 } from "lucide-react-native";
 import { useAuth } from "@/api/AuthProvider";
 import { InlineErrorBanner } from "@/components/InlineErrorBanner";
+import { OfflineStoreSetup } from "@/components/OfflineStoreSetup";
 import { Button, Input } from "@/components/ui";
+import {
+  PasswordResetRequiredError,
+  type CreateOfflineStoreInput,
+} from "@/db/offlineStore";
 import { useTheme } from "@/theme";
 import {
   normalizeError,
@@ -39,6 +44,8 @@ export default function SignInScreen() {
     setWorkspaceModePreference,
     refreshPlatformServerUrl,
     signIn,
+    checkOfflineSetup,
+    createOfflineStore,
     verifyTwoFactorSignIn,
     resendTwoFactorCode,
     sessionExpiredReason,
@@ -51,6 +58,10 @@ export default function SignInScreen() {
   const [showPassword, setShowPassword] = useState(false);
   const [workspaceSlug, setWorkspaceSlug] = useState("");
   const [showWorkspaceSlug, setShowWorkspaceSlug] = useState(false);
+
+  const [needsSetup, setNeedsSetup] = useState(false);
+  const [newPassword, setNewPassword] = useState("");
+  const [needsNewPassword, setNeedsNewPassword] = useState(false);
 
   // Two-factor challenge state
   const [challengeToken, setChallengeToken] = useState<string | null>(null);
@@ -67,6 +78,29 @@ export default function SignInScreen() {
       void refreshPlatformServerUrl();
     }
   }, [workspaceMode, refreshPlatformServerUrl]);
+
+  useEffect(() => {
+    let active = true;
+    setNeedsSetup(false);
+    if (workspaceMode === "mobile_only") {
+      checkOfflineSetup()
+        .then((isNeeded) => {
+          if (active) setNeedsSetup(isNeeded);
+        })
+        .catch((err) => {
+          if (!active) return;
+          setErrorInfo(
+            normalizeError(err, {
+              fallback: "Could not open the data on this phone. Restart the app.",
+              context: "sign-in.checkOfflineSetup",
+            }),
+          );
+        });
+    }
+    return () => {
+      active = false;
+    };
+  }, [workspaceMode, checkOfflineSetup]);
 
   const setValidationError = (message: string) => {
     lastActionRef.current = null;
@@ -85,6 +119,8 @@ export default function SignInScreen() {
     setChallengeToken(null);
     setOtpCode("");
     setShowWorkspaceSlug(false);
+    setNeedsNewPassword(false);
+    setNewPassword("");
     await setWorkspaceModePreference(nextMode);
   };
 
@@ -102,12 +138,14 @@ export default function SignInScreen() {
     try {
       const res = await signIn(trimmed, passValue, {
         workspaceSlug: workspaceSlug.trim() || undefined,
+        newPassword: needsNewPassword ? newPassword : undefined,
       });
       if ("twoFactorRequired" in res && res.twoFactorRequired) {
         setChallengeToken(res.challengeToken);
         setMaskedTarget(res.maskedTarget);
       }
     } catch (err) {
+      if (err instanceof PasswordResetRequiredError) setNeedsNewPassword(true);
       const normalized = normalizeError(err, {
         fallback: "Unable to sign in. Check your credentials and try again.",
         context: "sign-in.submit",
@@ -116,6 +154,27 @@ export default function SignInScreen() {
         setShowWorkspaceSlug(true);
       }
       setErrorInfo(normalized);
+    } finally {
+      setSubmitting(false);
+    }
+  };
+
+  const handleCreateStore = async (input: CreateOfflineStoreInput) => {
+    dismissSessionExpired();
+    setSubmitting(true);
+    setErrorInfo(null);
+    lastActionRef.current = null;
+    try {
+      await createOfflineStore(input);
+    } catch (err) {
+      setErrorInfo(
+        normalizeError(err, {
+          fallback: "Could not create the store. Please try again.",
+          context: "sign-in.createStore",
+        }),
+      );
+      // The store may have been created before the error. Then the next step is to sign in.
+      setNeedsSetup(await checkOfflineSetup().catch(() => true));
     } finally {
       setSubmitting(false);
     }
@@ -246,7 +305,9 @@ export default function SignInScreen() {
               >
                 {challengeToken
                   ? "Verify your sign-in to continue"
-                  : "Sign in to your store"}
+                  : needsSetup
+                    ? "Set up your store"
+                    : "Sign in to your store"}
               </Text>
             </View>
 
@@ -440,6 +501,12 @@ export default function SignInScreen() {
                     />
                   </View>
                 </>
+              ) : needsSetup ? (
+                <OfflineStoreSetup
+                  submitting={submitting}
+                  onSubmit={(input) => void handleCreateStore(input)}
+                  onInvalid={setValidationError}
+                />
               ) : (
                 <>
                   <View style={{ gap: spacing.xs }}>
@@ -516,6 +583,37 @@ export default function SignInScreen() {
                       }
                     />
                   </View>
+
+                  {needsNewPassword ? (
+                    <View style={{ gap: spacing.xs }}>
+                      <Text
+                        style={[
+                          typography.caption,
+                          {
+                            color: colors.foreground,
+                            fontFamily: fontFamilies.semibold,
+                          },
+                        ]}
+                      >
+                        New Password (at least 8 characters)
+                      </Text>
+                      <Input
+                        value={newPassword}
+                        onChangeText={setNewPassword}
+                        accessibilityLabel="New password, at least 8 characters"
+                        secureTextEntry={!showPassword}
+                        autoCapitalize="none"
+                        autoCorrect={false}
+                        autoComplete="new-password"
+                        textContentType="newPassword"
+                        returnKeyType="done"
+                        onSubmitEditing={() => void handleSubmit()}
+                        leftIcon={
+                          <Lock size={18} color={colors.mutedForeground} />
+                        }
+                      />
+                    </View>
+                  ) : null}
 
                   {workspaceMode === "synced" && showWorkspaceSlug ? (
                     <View style={{ gap: spacing.xs }}>

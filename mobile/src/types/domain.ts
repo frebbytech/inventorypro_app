@@ -180,6 +180,8 @@ export interface SendDailyReportResult {
 export interface AuthLoginPayload {
   identifier: string;
   password: string;
+  /** Offline mode only: replaces a password that every phone once shared. */
+  newPassword?: string;
   workspaceSlug?: string;
   deviceName?: string;
   deviceType?: string;
@@ -233,6 +235,8 @@ export interface AdjustStockInput {
 export interface CreateSaleItemInput {
   productId: string;
   quantity: number;
+  /** The price that the seller and the customer saw. */
+  unitPrice?: number;
 }
 
 export interface CreateSaleInput {
@@ -243,9 +247,18 @@ export interface CreateSaleInput {
   applyTax?: boolean;
   notes?: string;
   items: CreateSaleItemInput[];
+  id?: string;
+  receiptNo?: string;
+  saleDate?: string;
+  /** The store's tax rate on the phone, as a fraction: 0.01 is 1%. */
+  taxRate?: number;
+  /** True when the sale was saved on the phone first and is sent later. */
+  recordedOffline?: boolean;
 }
 
 export interface CreateProductInput {
+  /** Made on the phone, so that later offline changes can refer to the record. */
+  id?: string;
   name: string;
   categoryName: string;
   barcode?: string;
@@ -281,6 +294,8 @@ export interface CategoryItem {
 }
 
 export interface CreateCategoryInput {
+  /** Made on the phone, so that later offline changes can refer to the record. */
+  id?: string;
   name: string;
   description?: string;
   isActive?: boolean;
@@ -528,6 +543,8 @@ export interface CustomerDetailResponse {
 }
 
 export interface CreateCustomerInput {
+  /** Made on the phone, so that later offline changes can refer to the record. */
+  id?: string;
   name: string;
   email?: string;
   phonenumber?: string;
@@ -577,6 +594,8 @@ export interface SupplierDetailResponse {
 }
 
 export interface CreateSupplierInput {
+  /** Made on the phone, so that later offline changes can refer to the record. */
+  id?: string;
   name: string;
   companyName: string;
   email?: string;
@@ -595,6 +614,8 @@ export interface UpdateSupplierInput {
 }
 
 export interface CreateSupplierTransactionInput {
+  /** Made on the phone, so that later offline changes can refer to the record. */
+  id?: string;
   supplierId: string;
   deliveredBy?: string;
   transactionDate?: string;
@@ -952,6 +973,8 @@ export interface SyncBootstrapResponse {
 
 export interface SyncDeltaResponse {
   events: SyncEventDto[];
+  /** True when there are more events after `latestCursor`. */
+  hasMore?: boolean;
   latestCursor: number;
   oldestAvailableCursor: number;
   resetRequired: boolean;
@@ -1025,6 +1048,8 @@ export interface SyncMergePayload {
     quantity: number;
     restockDate?: string;
     createdAt?: string;
+    /** The stock a product started with, which is not a delivery. */
+    isOpeningStock?: boolean;
   }>;
   sales: SyncMergeSalePayload[];
 }

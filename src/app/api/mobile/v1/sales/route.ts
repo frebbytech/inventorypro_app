@@ -2,17 +2,14 @@ import { NextResponse } from "next/server";
 import db from "@/db/knex";
 import {
   emitSyncEvent,
-  insertSyncEvent,
   publishSyncEvent,
   runWithIdempotency,
-  type SyncEventRecord,
 } from "@/lib/sync-bus";
 import {
   extractClientMutationId,
   getDateRangeStartIso,
   getSaleReceiptDetailDto,
   getTenantStoreProfile,
-  HttpStatusError,
   normalizeUtcTimestamp,
   parseSaleDetails,
   parseTzOffsetMinutes,
@@ -21,6 +18,7 @@ import {
 } from "@/lib/mobile-api";
 import { dispatchExpoPushNotifications } from "@/lib/pushNotifications";
 import { notifyAdminsOfMemberSale } from "@/lib/member-sale-alerts";
+import { readPhoneSale, recordSale } from "@/lib/record-sale";
 import { generateId } from "@/utils/generator";
 
 export const dynamic = "force-dynamic";
@@ -147,227 +145,41 @@ export async function POST(req: Request) {
       tenantId,
       clientMutationId: mutationId,
       endpoint: "POST:/api/mobile/v1/sales",
-      handler: async () => {
-        const itemsInput: Array<{ productId: string; quantity: number }> =
-          Array.isArray(body.items) ? body.items : [];
-        if (itemsInput.length === 0) {
-          throw new HttpStatusError(
-            "At least one cart item is required to complete a sale.",
-            400,
-          );
-        }
-
-        const customerName =
-          String(body.customerName || "Walk-in Customer").trim() ||
-          "Walk-in Customer";
-        const customerPhone = body.customerPhone
-          ? String(body.customerPhone).trim()
-          : "";
-        const paymentMode = ["cash", "momo", "bank", "cheque"].includes(
-          body.paymentMode,
-        )
-          ? String(body.paymentMode)
-          : "cash";
-        const discountInput = Math.max(0, Number(body.discountAmount ?? 0));
-        const applyTax = Boolean(body.applyTax);
-        const notes = body.notes ? String(body.notes).trim() : "";
-
+      handler: async (claim) => {
         const store = await getTenantStoreProfile(tenantId, session);
-        const nowIso = new Date().toISOString();
-        const saleId = generateId();
-        const receiptNo = `INVP-${Date.now().toString().slice(-8)}`;
-        const eventsToPublish: SyncEventRecord[] = [];
-        const lowStockAlerts: Array<{
-          id: string;
-          name: string;
-          stock: number;
-          threshold: number;
-        }> = [];
+        const phoneSale = readPhoneSale(body, Number(store.taxRate ?? 0));
 
-        const trx = await db.transaction();
-        try {
-          // 1. Resolve or create customer within tenant
-          let existingCustQuery = trx("customers")
-            .where("tenant_id", tenantId)
-            .whereRaw("LOWER(name) = ?", [customerName.toLowerCase()]);
-          if (customerPhone) {
-            existingCustQuery = existingCustQuery.andWhere(
-              "phonenumber",
-              customerPhone,
-            );
-          }
-          const existingCust = await existingCustQuery.first("id");
-
-          let customerId = "";
-          let createdCust = false;
-          if (existingCust?.id) {
-            customerId = String(existingCust.id);
-          } else {
-            customerId = generateId();
-            createdCust = true;
-            await trx("customers").insert({
-              id: customerId,
-              tenant_id: tenantId,
-              user_id: session.id,
-              name: customerName,
-              phonenumber: customerPhone || null,
-              created_at: nowIso,
-              updated_at: nowIso,
-            });
-          }
-
-          // 2. Atomically decrement stock & compute server-authoritative totals
-          let subtotal = 0;
-          const saleItemsRows: any[] = [];
-
-          for (const reqItem of itemsInput) {
-            const productId = String(reqItem.productId ?? "").trim();
-            const qty = Math.trunc(Number(reqItem.quantity ?? 0));
-            if (!productId || !Number.isFinite(qty) || qty <= 0) {
-              throw new HttpStatusError("Invalid item quantity in sale.", 400);
-            }
-
-            const affected = await trx("products")
-              .where({ id: productId, tenant_id: tenantId })
-              .andWhere("stock_quantity", ">=", qty)
-              .update({
-                stock_quantity: db.raw("stock_quantity - ?", [qty]),
-                version: db.raw("COALESCE(version, 1) + 1"),
-                updated_at: nowIso,
-              });
-
-            if (affected !== 1) {
-              const prod = await trx("products")
-                .where({ id: productId, tenant_id: tenantId })
-                .first("name", "stock_quantity");
-              if (!prod) {
-                throw new HttpStatusError("Product not found in store.", 404);
-              }
-              throw new HttpStatusError(
-                `Insufficient stock for ${prod.name}. Available: ${prod.stock_quantity}, requested: ${qty}.`,
-                409,
-              );
-            }
-
-            const prod = await trx("products")
-              .where({ id: productId, tenant_id: tenantId })
-              .first(
-                "id",
-                "name",
-                "unit_price",
-                "stock_quantity",
-                "low_stock_threshold",
-                "version",
-              );
-
-            const unitPrice = Number(prod.unit_price ?? 0);
-            subtotal += qty * unitPrice;
-
-            const remainingStock = Number(prod.stock_quantity ?? 0);
-            const itemThreshold = Number(
-              prod.low_stock_threshold ?? store.stockAlertThreshold ?? 5,
-            );
-            if (remainingStock <= itemThreshold) {
-              lowStockAlerts.push({
-                id: String(prod.id),
-                name: String(prod.name),
-                stock: remainingStock,
-                threshold: itemThreshold,
-              });
-            }
-
-            saleItemsRows.push({
-              id: generateId(),
-              tenant_id: tenantId,
-              sales_id: saleId,
-              product_id: productId,
-              quantity: qty,
-              unit_price: unitPrice,
-              created_at: nowIso,
-              updated_at: nowIso,
-            });
-
-            eventsToPublish.push(
-              await insertSyncEvent(trx, {
-                tenantId,
-                entityType: "product",
-                entityId: productId,
-                action: "stock_delta",
-                payload: {
-                  delta: -qty,
-                  stock_quantity: remainingStock,
-                  version: Number(prod.version ?? 1),
-                },
-                actorUserId: session.id,
-              }),
-            );
-          }
-
-          const discountAmount = Math.min(subtotal, discountInput);
-          const taxableBase = Math.max(0, subtotal - discountAmount);
-          const taxRate = applyTax ? Number(store.taxRate ?? 0) : 0;
-          const taxAmount = applyTax
-            ? Math.round(taxableBase * taxRate * 100) / 100
-            : 0;
-          const totalAmount = Math.round((taxableBase + taxAmount) * 100) / 100;
-
-          await trx("sales").insert({
-            id: saleId,
-            tenant_id: tenantId,
-            customer_id: customerId,
-            user_id: session.id,
-            receipt_number: receiptNo,
-            date: nowIso,
-            details: JSON.stringify({
-              subtotal,
-              taxRate,
-              taxAmount,
-              discountAmount,
-              amountPaid: totalAmount,
-              notes,
-              refunded: false,
-            }),
-            total_amount: totalAmount,
-            payment_mode: paymentMode,
-            status: "completed",
-            created_at: nowIso,
-            updated_at: nowIso,
+        const sale = await db.transaction(async (trx) => {
+          const recorded = await recordSale(trx, {
+            ...phoneSale,
+            tenantId,
+            cashierId: session.id,
+            actorUserId: session.id,
           });
+          await claim(trx, {
+            id: recorded.saleId,
+            receiptNo: recorded.receiptNumber,
+            totalAmount: recorded.totalAmount,
+          });
+          return recorded;
+        });
+        const { saleId } = sale;
 
-          await trx("sale_items").insert(saleItemsRows);
-
-          if (createdCust) {
-            eventsToPublish.push(
-              await insertSyncEvent(trx, {
-                tenantId,
-                entityType: "customer",
-                entityId: customerId,
-                action: "upsert",
-                actorUserId: session.id,
-              }),
-            );
-          }
-
-          eventsToPublish.push(
-            await insertSyncEvent(trx, {
-              tenantId,
-              entityType: "sale",
-              entityId: saleId,
-              action: "upsert",
-              payload: { receipt_number: receiptNo, total_amount: totalAmount },
-              actorUserId: session.id,
-            }),
-          );
-
-          await trx.commit();
-        } catch (err) {
-          await trx.rollback();
-          throw err;
-        }
-
-        for (const evt of eventsToPublish) {
+        for (const evt of sale.events) {
           publishSyncEvent(evt);
         }
+
+        const nowIso = new Date().toISOString();
+        const lowStockAlerts = sale.products
+          .map((product) => ({
+            id: product.id,
+            name: product.name,
+            stock: product.remainingStock,
+            threshold: Number(
+              product.lowStockThreshold ?? store.stockAlertThreshold ?? 5,
+            ),
+          }))
+          .filter((alert) => alert.stock <= alert.threshold);
 
         // Fire notifications outside tx safely
         const pushItems: Array<{
@@ -425,9 +237,8 @@ export async function POST(req: Request) {
           }).catch(() => {});
         }
 
-        const totalUnitsSold = itemsInput.reduce(
-          (sum: number, item: { quantity?: number | string }) =>
-            sum + Math.max(1, Math.trunc(Number(item.quantity ?? 1))),
+        const totalUnitsSold = sale.products.reduce(
+          (sum, product) => sum + product.quantity,
           0,
         );
         const memberFullname =
@@ -439,11 +250,11 @@ export async function POST(req: Request) {
         await notifyAdminsOfMemberSale({
           tenantId,
           saleId,
-          receiptNumber: receiptNo,
-          totalAmount: Number(receipt?.totalAmount ?? 0),
+          receiptNumber: sale.receiptNumber,
+          totalAmount: sale.totalAmount,
           itemCount: totalUnitsSold,
-          paymentMode,
-          customerName,
+          paymentMode: phoneSale.paymentMode,
+          customerName: phoneSale.customerName,
           currency: store.currency,
           member: {
             id: session.id,
@@ -459,6 +270,11 @@ export async function POST(req: Request) {
       },
     });
 
-    return NextResponse.json(result.body, { status: result.statusCode });
+    // The stored answer is only a summary if the server stopped right after saving.
+    const savedSaleId = result.body && !result.body.items ? result.body.id : null;
+    const receipt = savedSaleId
+      ? await getSaleReceiptDetailDto(tenantId, savedSaleId, session)
+      : result.body;
+    return NextResponse.json(receipt, { status: result.statusCode });
   });
 }

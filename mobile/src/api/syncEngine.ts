@@ -85,6 +85,8 @@ export class SyncEngine {
   private reconnectAttempts = 0;
   private flushing = false;
   private catchingUp = false;
+  /** A live event arrived during a catch-up, which has to fetch it itself. */
+  private missedLiveEvent = false;
   private listeners = new Set<SyncListener>();
 
   private state: SyncStateSnapshot = {
@@ -739,67 +741,11 @@ export class SyncEngine {
     this.catchingUp = true;
 
     try {
-      const accessToken = this.getAccessToken() ?? undefined;
-      const delta = await this.httpClient.syncDelta(
-        this.state.lastCursor,
-        accessToken,
-      );
-      if (delta.resetRequired) {
-        await this.bootstrapAndHydrate();
-        return;
+      let hasMore = true;
+      while (hasMore) {
+        this.missedLiveEvent = false;
+        hasMore = (await this.applyNextDeltaPage()) || this.missedLiveEvent;
       }
-
-      const db = await ensureDbReady();
-      const currentUserId = this.getOwner()?.userId ?? null;
-      let maxCursor = this.state.lastCursor;
-      let needsFullRefresh = false;
-      let outboxChangedInDelta = false;
-      const removedOutboxPayloads: string[] = [];
-
-      for (const evt of delta.events) {
-        const res = applyRemoteSyncEvent(db, evt, currentUserId);
-        if (res.requiresRefresh) {
-          needsFullRefresh = true;
-        }
-        if (res.outboxChanged) {
-          outboxChangedInDelta = true;
-          removedOutboxPayloads.push(...res.removedOutboxPayloads);
-        }
-        if (evt.cursor > maxCursor) maxCursor = evt.cursor;
-        this.onDeltaApplied?.(res, evt);
-        this.emit(evt);
-      }
-
-      if (outboxChangedInDelta) {
-        const candidateUris = removedOutboxPayloads.flatMap((p) =>
-          extractLocalPhotoUrisFromOutboxPayload(p),
-        );
-        this.cleanupUnreferencedLocalPhotos(db, candidateUris);
-      }
-
-      if (needsFullRefresh) {
-        await this.bootstrapAndHydrate();
-        return;
-      }
-
-      await this.reconcileLocalConflictsWithServer(db);
-
-      const latest = Math.max(maxCursor, delta.latestCursor || 0);
-      const nowIso = new Date().toISOString();
-      setSyncMetaValue(db, "last_sync_cursor", String(latest));
-      setSyncMetaValue(db, "last_synced_at", nowIso);
-      await setStoredSyncCursor(latest);
-
-      const counts = getOutboxCounts(db, this.getOwner());
-      this.setState({
-        lastCursor: latest,
-        lastSyncedAt: nowIso,
-        pendingOutboxCount: counts.pending,
-        conflictOutboxCount: counts.conflict,
-        heldOutboxCount: counts.heldForOthers,
-        status: counts.conflict > 0 ? "conflict" : "live",
-        lastError: counts.conflict > 0 ? this.state.lastError : null,
-      });
     } catch (err) {
       if (isSqliteFullError(err)) {
         try {
@@ -831,6 +777,75 @@ export class SyncEngine {
     } finally {
       this.catchingUp = false;
     }
+  }
+
+  /**
+   * Fetch and apply one page of store changes, then save the position, so that an
+   * interrupted catch-up goes on from there. Returns whether more pages remain.
+   */
+  private async applyNextDeltaPage(): Promise<boolean> {
+    const accessToken = this.getAccessToken() ?? undefined;
+    const delta = await this.httpClient.syncDelta(
+      this.state.lastCursor,
+      accessToken,
+    );
+    if (delta.resetRequired) {
+      await this.bootstrapAndHydrate();
+      return false;
+    }
+
+    const db = await ensureDbReady();
+    const currentUserId = this.getOwner()?.userId ?? null;
+    let maxCursor = this.state.lastCursor;
+    let needsFullRefresh = false;
+    let outboxChangedInDelta = false;
+    const removedOutboxPayloads: string[] = [];
+
+    for (const evt of delta.events) {
+      const res = applyRemoteSyncEvent(db, evt, currentUserId);
+      if (res.requiresRefresh) {
+        needsFullRefresh = true;
+      }
+      if (res.outboxChanged) {
+        outboxChangedInDelta = true;
+        removedOutboxPayloads.push(...res.removedOutboxPayloads);
+      }
+      if (evt.cursor > maxCursor) maxCursor = evt.cursor;
+      this.onDeltaApplied?.(res, evt);
+      this.emit(evt);
+    }
+
+    if (outboxChangedInDelta) {
+      const candidateUris = removedOutboxPayloads.flatMap((p) =>
+        extractLocalPhotoUrisFromOutboxPayload(p),
+      );
+      this.cleanupUnreferencedLocalPhotos(db, candidateUris);
+    }
+
+    if (needsFullRefresh) {
+      await this.bootstrapAndHydrate();
+      return false;
+    }
+
+    await this.reconcileLocalConflictsWithServer(db);
+
+    const latest = Math.max(maxCursor, delta.latestCursor || 0);
+    const nowIso = new Date().toISOString();
+    setSyncMetaValue(db, "last_sync_cursor", String(latest));
+    setSyncMetaValue(db, "last_synced_at", nowIso);
+    await setStoredSyncCursor(latest);
+
+    const counts = getOutboxCounts(db, this.getOwner());
+    this.setState({
+      lastCursor: latest,
+      lastSyncedAt: nowIso,
+      pendingOutboxCount: counts.pending,
+      conflictOutboxCount: counts.conflict,
+      heldOutboxCount: counts.heldForOthers,
+      status: counts.conflict > 0 ? "conflict" : "live",
+      lastError: counts.conflict > 0 ? this.state.lastError : null,
+    });
+    return delta.hasMore === true;
   }
 
   private connectStream(): void {
@@ -977,6 +992,16 @@ export class SyncEngine {
     }
 
     if (eventName === "sync" && parsed) {
+      if (this.catchingUp) {
+        // Saving this event's position now would skip the pages still to come.
+        this.missedLiveEvent = true;
+        return;
+      }
+      if (this.missedLiveEvent) {
+        // The catch-up that should have fetched it failed, so start another one.
+        await this.catchUpDelta();
+        return;
+      }
       const evt = parsed as unknown as SyncEventDto;
       const db = await ensureDbReady();
       const res = applyRemoteSyncEvent(
