@@ -229,7 +229,7 @@ if (useEasCli) {
   try {
     envOutput = execFileSync(
       easBin,
-      ["env:list", "--environment", profile, "--non-interactive"],
+      ["env:list", "--environment", profile],
       {
         cwd: mobileDir,
         encoding: "utf8",
