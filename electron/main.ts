@@ -6,14 +6,12 @@ import getPort from "get-port";
 import { createdWindow } from "./helpers/create-window";
 import { initDatabase } from "./dbRunner";
 import { createTray } from "./tray";
+import { getOrCreateLocalSecret } from "./helpers/local-secret";
 import { registerAllIpcHandlers } from "./handlers";
 import {
   startEodScheduler,
   waitForNextServerReady,
 } from "./electron-eod-scheduler";
-
-//
-app.commandLine.appendSwitch("ignore-certificate-errors");
 
 // let tray: Tray | null = null;
 let serverProcess: ChildProcess | null = null;
@@ -35,16 +33,16 @@ async function startNextServer(): Promise<number> {
     "server.js",
   );
 
-  const certPath = path.join(
-    process.resourcesPath,
-    "standalone",
-    "certificates",
-  );
-
   // Spawn Next.js server locally on the Windows machine completely offline
   serverProcess = spawn("node", [serverPath], {
     windowsHide: true,
-
+    env: {
+      ...process.env,
+      PORT: String(port),
+      INVENTORYPRO_RUNTIME: "desktop",
+      INVENTORYPRO_DESKTOP_SECRET: getOrCreateLocalSecret("server-secret"),
+      CRON_SECRET: getOrCreateLocalSecret("cron-secret"),
+    },
   });
 
   return new Promise((resolve) => {
@@ -128,11 +126,7 @@ async function createWindow(): Promise<void> {
     mainWindow.webContents.openDevTools();
   }
 
-  if (isDev) {
-    mainWindow.loadURL(`https://localhost:${port}`);
-  } else {
-    mainWindow.loadURL(`http://localhost:${port}`);
-  }
+  mainWindow.loadURL(`http://localhost:${port}`);
 }
 
 const gotLock = app.requestSingleInstanceLock();

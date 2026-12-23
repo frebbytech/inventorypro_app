@@ -1,10 +1,3 @@
-/**
- * Runtime-safe (Edge & Node compatible) JWT secret resolver.
- * In production, never falls back to a static hardcoded literal secret;
- * if JWT_SECRET is missing or left at a placeholder, generates an ephemeral
- * 256-bit cryptographically random key in memory.
- */
-
 const DEV_JWT_FALLBACK =
   "inventorypro_default_jwt_secret_key_2026_change_in_prod";
 
@@ -36,43 +29,32 @@ export function isPlaceholderSecret(value: string | null | undefined): boolean {
   );
 }
 
-const globalForSecrets = globalThis as typeof globalThis & {
-  __inventoryProEphemeralJwtSecret?: Uint8Array;
-  __inventoryProWarnedEphemeralJwt?: boolean;
-};
+/** `next build` runs with NODE_ENV=production but has no need of runtime settings. */
+export function requiresProductionSettings(): boolean {
+  return (
+    process.env.NODE_ENV === "production" &&
+    process.env.NEXT_PHASE !== "phase-production-build"
+  );
+}
 
-function generateEphemeralSecretBytes(): Uint8Array {
-  if (!globalForSecrets.__inventoryProEphemeralJwtSecret) {
-    const bytes = new Uint8Array(32);
-    if (typeof globalThis.crypto?.getRandomValues === "function") {
-      globalThis.crypto.getRandomValues(bytes);
-    } else {
-      for (let i = 0; i < bytes.length; i += 1) {
-        bytes[i] = Math.floor(Math.random() * 256);
-      }
-    }
-    globalForSecrets.__inventoryProEphemeralJwtSecret = bytes;
-  }
-  return globalForSecrets.__inventoryProEphemeralJwtSecret;
+/**
+ * The key that signs sign-in tokens. Production has no fallback: a made-up key
+ * would differ between servers and sign everyone out at each restart.
+ */
+export function getJwtSecret(): string {
+  const configured = process.env.JWT_SECRET?.trim() || "";
+  if (!requiresProductionSettings()) return configured || DEV_JWT_FALLBACK;
+  if (!isPlaceholderSecret(configured)) return configured;
+
+  // The desktop app makes one secret per computer for when none is configured.
+  const desktopSecret = process.env.INVENTORYPRO_DESKTOP_SECRET?.trim();
+  if (desktopSecret) return desktopSecret;
+
+  throw new Error(
+    "JWT_SECRET is missing or still a placeholder. Set it to a long random value and keep it the same across restarts.",
+  );
 }
 
 export function getJwtSigningSecretBytes(): Uint8Array {
-  const configured = process.env.JWT_SECRET?.trim() || "";
-  const isProduction = process.env.NODE_ENV === "production";
-
-  if (configured && (!isProduction || !isPlaceholderSecret(configured))) {
-    return new TextEncoder().encode(configured);
-  }
-
-  if (isProduction) {
-    if (!globalForSecrets.__inventoryProWarnedEphemeralJwt) {
-      globalForSecrets.__inventoryProWarnedEphemeralJwt = true;
-      console.warn(
-        "[security] JWT_SECRET is missing or uses a development placeholder in production. Using an ephemeral in-memory signing key; configure a persistent JWT_SECRET in your runtime environment.",
-      );
-    }
-    return generateEphemeralSecretBytes();
-  }
-
-  return new TextEncoder().encode(configured || DEV_JWT_FALLBACK);
+  return new TextEncoder().encode(getJwtSecret());
 }

@@ -335,7 +335,7 @@ export async function getProductionOpsSnapshot(): Promise<ProductionOpsSnapshot>
       severity: "critical",
       detail: !jwtVal
         ? process.env.NODE_ENV === "production"
-          ? "Unset — using ephemeral in-memory production key; sessions reset on restart."
+          ? "Unset — the server refuses to start without it."
           : "Unset — falling back to built-in development key."
         : isPlaceholderSecret(jwtVal)
           ? "Uses a placeholder or default key; rotate before public deployment."
