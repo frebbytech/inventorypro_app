@@ -51,7 +51,7 @@ import {
   updateSupplier as dbUpdateSupplier,
   updateUserTwoFactorLocal,
 } from "@/db/queries";
-import { enqueueOutboxMutation } from "@/db/syncStore";
+import { enqueueOutboxMutation, type OutboxOwner } from "@/db/syncStore";
 import {
   deleteLocalProductImageIfManaged,
   isLocalDeviceImageUri,
@@ -151,15 +151,19 @@ export class SyncedApiClient implements AuthenticatedApiClient {
 
   constructor(
     private readonly http: HttpApiClient,
-    private readonly getUserId: () => string | null,
+    private readonly getOwner: () => OutboxOwner | null,
     private readonly getSyncEngine: () => SyncEngine | null,
     private readonly onLocalDataChanged?: () => void,
   ) {}
 
+  private requireOwner(): OutboxOwner {
+    const owner = this.getOwner();
+    if (!owner) throw new Error("Sign in required.");
+    return owner;
+  }
+
   private async requireLocalActorUserId(): Promise<string> {
-    const id = this.getUserId();
-    if (!id) throw new Error("Sign in required.");
-    return id;
+    return this.requireOwner().userId;
   }
 
   private async readWithOfflineFallback<T>(
@@ -196,8 +200,9 @@ export class SyncedApiClient implements AuthenticatedApiClient {
         throw err;
       }
       const db = await ensureDbReady();
+      const owner = this.requireOwner();
       const localResult = await options.offlineCall();
-      enqueueOutboxMutation(db, {
+      enqueueOutboxMutation(db, owner, {
         clientMutationId: mutationId,
         entityType: options.entityType,
         operation: options.operation,

@@ -482,6 +482,9 @@ export const syncOutbox = sqliteTable(
       .default("pending"),
     retryCount: integer("retry_count").notNull().default(0),
     lastError: text("last_error"),
+    tenantId: text("tenant_id"),
+    /** Null for changes queued before owners were recorded. */
+    userId: text("user_id"),
     createdAt: text("created_at")
       .notNull()
       .default(sql`(datetime('now'))`),

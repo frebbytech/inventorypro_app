@@ -19,13 +19,18 @@ import {
   getUnreadNotificationCount as getLocalUnreadNotificationCount,
 } from "@/db/queries";
 import { users } from "@/db/schema";
-import { listAllOutboxItems } from "@/db/syncStore";
+import { getOutboxCounts, type OutboxOwner } from "@/db/syncStore";
 import { HttpApiClient, resolveApiBaseUrl } from "./httpAdapter";
 import {
   ExpoSqliteDrizzleClient,
   type AuthenticatedApiClient,
 } from "./sqliteAdapter";
 import { SyncedApiClient } from "./syncedAdapter";
+import {
+  isSessionRejected,
+  readOfflineUser,
+  readStoredToken,
+} from "./offlineSession";
 import { SyncEngine } from "./syncEngine";
 import {
   clearStoredAuthToken,
@@ -79,6 +84,7 @@ interface AuthContextValue {
   syncVersion: number;
   pendingOutboxCount: number;
   conflictOutboxCount: number;
+  heldOutboxCount: number;
   lastSyncedAt: string | null;
   syncError: string | null;
   user: SessionUser | null;
@@ -205,11 +211,13 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   const [syncVersion, setSyncVersion] = useState(0);
   const [pendingOutboxCount, setPendingOutboxCount] = useState(0);
   const [conflictOutboxCount, setConflictOutboxCount] = useState(0);
+  const [heldOutboxCount, setHeldOutboxCount] = useState(0);
   const [lastSyncedAt, setLastSyncedAt] = useState<string | null>(null);
   const [syncError, setSyncError] = useState<string | null>(null);
 
   const tokenRef = useRef<string | null>(null);
   const userRef = useRef<SessionUser | null>(null);
+  const tenantRef = useRef<TenantInfo | null>(null);
   const serverUrlRef = useRef<string>(resolveApiBaseUrl());
   const syncEngineRef = useRef<SyncEngine | null>(null);
   const authEpochRef = useRef(0);
@@ -243,6 +251,17 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     [],
   );
 
+  const commitTenant = useCallback((next: TenantInfo | null) => {
+    tenantRef.current = next;
+    setTenant(next);
+  }, []);
+
+  const getOutboxOwner = useCallback((): OutboxOwner | null => {
+    const tenantId = tenantRef.current?.id;
+    const userId = userRef.current?.id;
+    return tenantId && userId ? { tenantId, userId } : null;
+  }, []);
+
   const commitServerUrl = useCallback((next: string) => {
     const clean = next.trim().replace(/\/+$/, "");
     serverUrlRef.current = clean;
@@ -261,7 +280,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     syncEngineRef.current = null;
     commitToken(null);
     commitUser(null);
-    setTenant(null);
+    commitTenant(null);
     setUnreadNotificationsCount(0);
     setSyncStatus("local_only");
     if (hadSession) {
@@ -271,7 +290,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     }
     void clearStoredAuthToken();
     void setStoredTenantInfo(null);
-  }, [commitToken, commitUser]);
+  }, [commitToken, commitUser, commitTenant]);
 
   const sqliteClient = useMemo(
     () =>
@@ -296,11 +315,11 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     () =>
       new SyncedApiClient(
         httpClient,
-        () => userRef.current?.id ?? null,
+        getOutboxOwner,
         () => syncEngineRef.current,
         () => setSyncVersion((v) => v + 1),
       ),
-    [httpClient],
+    [httpClient, getOutboxOwner],
   );
 
   const apiClient = workspaceMode === "synced" ? syncedClient : sqliteClient;
@@ -385,16 +404,18 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       setSyncStatus(workspaceMode === "synced" ? "offline" : "local_only");
       setPendingOutboxCount(0);
       setConflictOutboxCount(0);
+      setHeldOutboxCount(0);
       return;
     }
 
     const engine = new SyncEngine(
       httpClient,
       () => tokenRef.current,
+      getOutboxOwner,
       (snapshot) => {
         setStore(snapshot.store);
         commitUser(snapshot.user);
-        setTenant(snapshot.tenant);
+        commitTenant(snapshot.tenant);
         if (Array.isArray(snapshot.notifications)) {
           setUnreadNotificationsCount(
             snapshot.notifications.filter((n) => !n.isRead).length,
@@ -402,7 +423,6 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         }
         setSyncVersion((v) => v + 1);
       },
-      () => userRef.current?.id ?? null,
       (res) => {
         if (!res.storeUpdated && !res.currentUserUpdated && !res.notificationsChanged) {
           return;
@@ -455,6 +475,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       setSyncStatus(snap.status);
       setPendingOutboxCount(snap.pendingOutboxCount);
       setConflictOutboxCount(snap.conflictOutboxCount);
+      setHeldOutboxCount(snap.heldOutboxCount);
       setLastSyncedAt(snap.lastSyncedAt);
       setSyncError(snap.lastError);
       if (event) {
@@ -477,6 +498,8 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     user?.id,
     httpClient,
     commitUser,
+    commitTenant,
+    getOutboxOwner,
   ]);
 
   const refreshPlatformServerUrl = useCallback(
@@ -567,7 +590,32 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     let active = true;
     const epochAtStart = authEpochRef.current;
 
+    /** Open the app from the data on this phone when the server cannot be reached. */
+    async function restoreOffline(
+      storedToken: string,
+      storedTenant: TenantInfo | null,
+    ): Promise<boolean> {
+      const claims = readStoredToken(storedToken);
+      if (!claims || storedTenant?.id !== claims.tenantId) return false;
+      const db = await ensureDbReady();
+      const localUser = readOfflineUser(db, claims.userId, storedTenant);
+      if (!localUser) return false;
+      if (!active || authEpochRef.current !== epochAtStart) return true;
+
+      commitToken(storedToken);
+      commitTenant(storedTenant);
+      commitUser(localUser);
+      setStore(getStoreProfile(db));
+      setUnreadNotificationsCount(
+        getLocalUnreadNotificationCount(db, localUser.id),
+      );
+      return true;
+    }
+
     async function restoreSession() {
+      let savedToken: string | null = null;
+      let savedTenant: TenantInfo | null = null;
+      let isSynced = false;
       try {
         const [storedToken, onboarded, storedMode, storedServer, storedTenant] =
           await Promise.all([
@@ -578,6 +626,9 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
             getStoredTenantInfo(),
           ]);
 
+        savedToken = storedToken;
+        savedTenant = storedTenant;
+        isSynced = storedMode === "synced";
         if (!active || authEpochRef.current !== epochAtStart) return;
 
         const cleanStoredServer =
@@ -587,7 +638,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         setWorkspaceMode(storedMode);
         setSyncStatus(storedMode === "synced" ? "connecting" : "local_only");
         setHasCompletedOnboardingState(onboarded);
-        if (storedTenant) setTenant(storedTenant);
+        if (storedTenant) commitTenant(storedTenant);
 
         // Automatically fetch the Super-Admin configured static server URL
         await refreshPlatformServerUrl().catch(() => resolvedServer);
@@ -608,7 +659,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         commitUser(session.user);
         setStore(session.store);
         const resolvedTenant = extractTenant(session) ?? storedTenant;
-        setTenant(resolvedTenant);
+        commitTenant(resolvedTenant);
         if (resolvedTenant) {
           void setStoredTenantInfo(resolvedTenant);
         }
@@ -624,10 +675,18 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         if (active && authEpochRef.current === epochAtStart) {
           setUnreadNotificationsCount(unread);
         }
-      } catch {
+      } catch (err) {
         if (authEpochRef.current !== epochAtStart) return;
+        const keepSession = isSynced && !isSessionRejected(err);
+        if (
+          keepSession &&
+          savedToken &&
+          (await restoreOffline(savedToken, savedTenant).catch(() => false))
+        ) {
+          return;
+        }
         tokenRef.current = null;
-        await clearStoredAuthToken();
+        if (!keepSession) await clearStoredAuthToken();
         if (active && authEpochRef.current === epochAtStart) {
           commitToken(null);
           commitUser(null);
@@ -651,6 +710,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     commitServerUrl,
     commitToken,
     commitUser,
+    commitTenant,
   ]);
 
   const completeOnboarding = useCallback(async () => {
@@ -688,7 +748,14 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         await setStoredSyncCursor(0);
 
         // Hydrate / merge local cache BEFORE activating synced SyncEngine in React state
-        const tempEngine = new SyncEngine(httpClient, () => cleanToken);
+        const owner = resolvedTenant
+          ? { tenantId: resolvedTenant.id, userId: res.user.id }
+          : null;
+        const tempEngine = new SyncEngine(
+          httpClient,
+          () => cleanToken,
+          () => owner,
+        );
         try {
           if (strategy === "merge") {
             await tempEngine.mergeLocalAndBootstrap();
@@ -720,7 +787,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         .getUnreadNotificationCount(cleanToken)
         .catch(() => 0);
 
-      setTenant(resolvedTenant);
+      commitTenant(resolvedTenant);
       setStore(res.store);
       setWorkspaceMode("synced");
       setSessionExpiredReason(null);
@@ -729,7 +796,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       setUnreadNotificationsCount(unread);
       setSyncVersion((v) => v + 1);
     },
-    [httpClient, commitToken, commitUser],
+    [httpClient, commitToken, commitUser, commitTenant],
   );
 
   const signIn = useCallback(
@@ -774,7 +841,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       commitToken(response.token);
       commitUser(response.user);
       setStore(response.store);
-      setTenant(null);
+      commitTenant(null);
       setSyncStatus("local_only");
       const unread = await sqliteClient
         .getUnreadNotificationCount()
@@ -790,6 +857,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       refreshPlatformServerUrl,
       commitToken,
       commitUser,
+      commitTenant,
     ],
   );
 
@@ -844,12 +912,18 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   );
 
   const switchBackToMobileOnly = useCallback(async () => {
-    authEpochRef.current += 1;
-    if (syncEngineRef.current) {
-      await syncEngineRef.current.flushOutbox().catch(() => {});
-      syncEngineRef.current.stop();
-      syncEngineRef.current = null;
+    await syncEngineRef.current?.flushOutbox().catch(() => {});
+    const counts = getOutboxCounts(await ensureDbReady(), getOutboxOwner());
+    const waiting = counts.pending + counts.conflict;
+    if (waiting > 0) {
+      throw new Error(
+        `${waiting} change${waiting === 1 ? " has" : "s have"} not been uploaded yet. Connect to the internet and clear the sync queue before switching.`,
+      );
     }
+
+    authEpochRef.current += 1;
+    syncEngineRef.current?.stop();
+    syncEngineRef.current = null;
     try {
       if (tokenRef.current) {
         const storedPush = await getStoredExpoPushToken();
@@ -873,12 +947,13 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     commitToken(null);
     commitUser(null);
     setStore(null);
-    setTenant(null);
+    commitTenant(null);
     setSyncStatus("local_only");
     setPendingOutboxCount(0);
     setConflictOutboxCount(0);
+    setHeldOutboxCount(0);
     setUnreadNotificationsCount(0);
-  }, [httpClient, commitToken, commitUser]);
+  }, [httpClient, commitToken, commitUser, commitTenant, getOutboxOwner]);
 
   const triggerSyncNow = useCallback(async () => {
     if (syncEngineRef.current) {
@@ -897,11 +972,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   const listSyncOutboxItems = useCallback(async (): Promise<
     SyncOutboxItem[]
   > => {
-    if (syncEngineRef.current) {
-      return syncEngineRef.current.listOutboxItems();
-    }
-    const db = await ensureDbReady();
-    return listAllOutboxItems(db);
+    return syncEngineRef.current?.listOutboxItems() ?? [];
   }, []);
 
   const retrySyncOutboxItem = useCallback(async (id: string) => {
@@ -958,11 +1029,11 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       commitToken(null);
       commitUser(null);
       setStore(null);
-      setTenant(null);
+      commitTenant(null);
       setUnreadNotificationsCount(0);
       setSyncStatus(workspaceMode === "synced" ? "offline" : "local_only");
     }
-  }, [apiClient, workspaceMode, commitToken, commitUser]);
+  }, [apiClient, workspaceMode, commitToken, commitUser, commitTenant]);
 
   const refreshStoreSettings = useCallback(async (): Promise<StoreProfile> => {
     const latest = await apiClient.getStoreSettings();
@@ -1071,6 +1142,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       syncVersion,
       pendingOutboxCount,
       conflictOutboxCount,
+      heldOutboxCount,
       lastSyncedAt,
       syncError,
       user,
@@ -1127,6 +1199,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       syncVersion,
       pendingOutboxCount,
       conflictOutboxCount,
+      heldOutboxCount,
       lastSyncedAt,
       syncError,
       user,

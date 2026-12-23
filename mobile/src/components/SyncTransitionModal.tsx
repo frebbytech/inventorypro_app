@@ -474,42 +474,51 @@ export function SyncTransitionModal({
                   </View>
                 ) : null}
 
-                <Pressable
-                  disabled={loading}
-                  onPress={() => void handleChooseStrategy("merge")}
-                  style={({ pressed }) => [
-                    styles.choiceCard,
-                    {
-                      backgroundColor: pressed ? colors.accent : colors.background,
-                      borderColor: colors.primary,
-                      borderRadius: radii.lg,
-                      padding: spacing.md,
-                      opacity: loading ? 0.65 : 1,
-                    },
-                  ]}
-                >
-                  <View
-                    style={[
-                      styles.choiceIcon,
-                      { backgroundColor: colors.primaryTint, borderRadius: radii.md },
+                {pendingAuth?.user.role === "admin" ? (
+                  <Pressable
+                    disabled={loading}
+                    onPress={() => void handleChooseStrategy("merge")}
+                    style={({ pressed }) => [
+                      styles.choiceCard,
+                      {
+                        backgroundColor: pressed ? colors.accent : colors.background,
+                        borderColor: colors.primary,
+                        borderRadius: radii.lg,
+                        padding: spacing.md,
+                        opacity: loading ? 0.65 : 1,
+                      },
                     ]}
                   >
-                    <GitMerge size={18} color={colors.primary} />
-                  </View>
-                  <View style={{ flex: 1, gap: 2 }}>
-                    <Text
+                    <View
                       style={[
-                        typography.bodySemibold,
-                        { color: colors.foreground },
+                        styles.choiceIcon,
+                        { backgroundColor: colors.primaryTint, borderRadius: radii.md },
                       ]}
                     >
-                      Merge local data with cloud
-                    </Text>
-                    <Text style={[typography.caption, { color: colors.mutedForeground }]}>
-                      Upload your mobile products, customers, suppliers, and sales into this cloud workspace, then sync everything.
-                    </Text>
-                  </View>
-                </Pressable>
+                      <GitMerge size={18} color={colors.primary} />
+                    </View>
+                    <View style={{ flex: 1, gap: 2 }}>
+                      <Text
+                        style={[
+                          typography.bodySemibold,
+                          { color: colors.foreground },
+                        ]}
+                      >
+                        Merge local data with cloud
+                      </Text>
+                      <Text style={[typography.caption, { color: colors.mutedForeground }]}>
+                        Upload your mobile products, customers, suppliers, and sales into this cloud workspace, then sync everything.
+                      </Text>
+                    </View>
+                  </Pressable>
+                ) : (
+                  <Text
+                    style={[typography.caption, { color: colors.mutedForeground }]}
+                  >
+                    Only an administrator can merge the data on this phone into
+                    the store. Continuing below removes it from this phone.
+                  </Text>
+                )}
 
                 <Pressable
                   disabled={loading}
