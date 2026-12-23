@@ -59,6 +59,19 @@ export function generateId(prefix: string): string {
   return `${prefix}-${Crypto.randomUUID()}`;
 }
 
+// No 0, O, 1 or I, because staff read receipt numbers out loud.
+const RECEIPT_CHARACTERS = "23456789ABCDEFGHJKLMNPQRSTUVWXYZ";
+
+/** A receipt number that no other phone of the store will make, even offline. */
+export function generateReceiptNumber(soldAt: Date): string {
+  const day = soldAt.toISOString().slice(2, 10).replace(/-/g, "");
+  const code = Array.from(
+    Crypto.getRandomBytes(6),
+    (byte) => RECEIPT_CHARACTERS[byte % RECEIPT_CHARACTERS.length],
+  ).join("");
+  return `RCP-${day}-${code}`;
+}
+
 export function generateSessionToken(): string {
   return `ipm_${Crypto.randomUUID().replace(/-/g, "")}_${Crypto.randomUUID().replace(/-/g, "")}`;
 }

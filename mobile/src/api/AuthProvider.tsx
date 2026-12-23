@@ -18,6 +18,11 @@ import {
   getStoreProfile,
   getUnreadNotificationCount as getLocalUnreadNotificationCount,
 } from "@/db/queries";
+import {
+  createOfflineStore as createLocalStore,
+  needsOfflineSetup,
+  type CreateOfflineStoreInput,
+} from "@/db/offlineStore";
 import { users } from "@/db/schema";
 import { getOutboxCounts, type OutboxOwner } from "@/db/syncStore";
 import { HttpApiClient, resolveApiBaseUrl } from "./httpAdapter";
@@ -110,8 +115,11 @@ interface AuthContextValue {
   signIn: (
     identifier: string,
     password: string,
-    options?: { workspaceSlug?: string },
+    options?: { workspaceSlug?: string; newPassword?: string },
   ) => Promise<AuthLoginResult>;
+  /** True when offline mode has no account yet on this phone. */
+  checkOfflineSetup: () => Promise<boolean>;
+  createOfflineStore: (input: CreateOfflineStoreInput) => Promise<void>;
   verifyTwoFactorSignIn: (
     challengeToken: string,
     code: string,
@@ -803,7 +811,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     async (
       identifier: string,
       password: string,
-      options?: { workspaceSlug?: string },
+      options?: { workspaceSlug?: string; newPassword?: string },
     ): Promise<AuthLoginResult> => {
       setSessionExpiredReason(null);
       if (workspaceMode === "synced") {
@@ -827,6 +835,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       const response = (await sqliteClient.login({
         identifier,
         password,
+        newPassword: options?.newPassword,
         deviceName: `Inventory Pro (${Platform.OS})`,
       })) as AuthLoginResponse;
       if (
@@ -859,6 +868,20 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       commitUser,
       commitTenant,
     ],
+  );
+
+  const checkOfflineSetup = useCallback(
+    async () => needsOfflineSetup(await ensureDbReady()),
+    [],
+  );
+
+  const createOfflineStore = useCallback(
+    async (input: CreateOfflineStoreInput) => {
+      await createLocalStore(await ensureDbReady(), input);
+      await setStoredSyncCursor(0);
+      await signIn(input.username, input.password);
+    },
+    [signIn],
   );
 
   const verifyTwoFactorSignIn = useCallback(
@@ -1164,6 +1187,8 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       apiClient,
       setWorkspaceModePreference,
       signIn,
+      checkOfflineSetup,
+      createOfflineStore,
       verifyTwoFactorSignIn,
       resendTwoFactorCode,
       authenticateCloudPreview,
@@ -1220,6 +1245,8 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       apiClient,
       setWorkspaceModePreference,
       signIn,
+      checkOfflineSetup,
+      createOfflineStore,
       verifyTwoFactorSignIn,
       resendTwoFactorCode,
       authenticateCloudPreview,

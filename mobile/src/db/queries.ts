@@ -1,6 +1,17 @@
 import { and, asc, desc, eq, gt, gte, like, lt, lte, ne, or, sql } from "drizzle-orm";
 import type { ExpoSqliteDrizzleDb } from "./client";
-import { generateId, generateSessionToken, hashPassword, verifyPassword } from "./crypto";
+import {
+  generateId,
+  generateReceiptNumber,
+  generateSessionToken,
+  hashPassword,
+  verifyPassword,
+} from "./crypto";
+import {
+  isPasswordResetRequired,
+  PasswordResetRequiredError,
+  replaceSharedPassword,
+} from "./offlineStore";
 import {
   auditLogs,
   broadcastMessages,
@@ -229,9 +240,9 @@ export function getStoreProfile(db: ExpoSqliteDrizzleDb): StoreProfile {
   if (!row) {
     return {
       storeName: "Inventory Pro",
-      storeAddress: "AK-459-6364, Kumasi",
-      storePhone: "+233543772591",
-      storeEmail: "inventorypro@frebbytech.com",
+      storeAddress: "",
+      storePhone: "",
+      storeEmail: "",
       currency: "GHS",
       taxRate: 0.01,
       stockAlertThreshold: LOW_STOCK_THRESHOLD,
@@ -635,7 +646,13 @@ export function updateStoreBusinessHours(
 
 export async function authenticateWithCredentials(
   db: ExpoSqliteDrizzleDb,
-  input: { identifier: string; password: string; deviceName?: string; platform?: string },
+  input: {
+    identifier: string;
+    password: string;
+    newPassword?: string;
+    deviceName?: string;
+    platform?: string;
+  },
 ): Promise<AuthLoginResponse> {
   const cleanIdentifier = input.identifier.trim().toLowerCase();
   if (!cleanIdentifier || !input.password) {
@@ -661,6 +678,10 @@ export async function authenticateWithCredentials(
   const valid = await verifyPassword(input.password, user.passwordHash);
   if (!valid) {
     throw new Error("Invalid username/email or password.");
+  }
+  if (isPasswordResetRequired(db, user.id)) {
+    if (!input.newPassword) throw new PasswordResetRequiredError();
+    await replaceSharedPassword(db, user.id, input.password, input.newPassword);
   }
 
   const nowIso = new Date().toISOString();
@@ -1748,8 +1769,7 @@ export function createSale(
       .get();
     const storeTaxRate = Number(storeRow?.taxRate ?? 0.01);
 
-    const nowIso = new Date().toISOString();
-    const dateStamp = nowIso.slice(0, 10).replace(/-/g, "");
+    const nowIso = input.saleDate ?? new Date().toISOString();
 
     const resolvedItems: Array<{
       productId: string;
@@ -1788,7 +1808,7 @@ export function createSale(
         );
       }
 
-      const unitPrice = Number(product.unitPrice);
+      const unitPrice = rawItem.unitPrice ?? Number(product.unitPrice);
       subtotal += Number((unitPrice * qty).toFixed(2));
       resolvedItems.push({
         productId: product.id,
@@ -1832,9 +1852,8 @@ export function createSale(
         .run();
     }
 
-    const newSaleId = generateId("sale");
-    const randomSuffix = Math.floor(1000 + Math.random() * 9000);
-    const receiptNo = `RCP-${dateStamp}-${randomSuffix}`;
+    const newSaleId = input.id ?? generateId("sale");
+    const receiptNo = input.receiptNo ?? generateReceiptNumber(new Date(nowIso));
     const paymentMode: PaymentMode = input.paymentMode || "cash";
 
     tx.insert(sales)
@@ -2016,7 +2035,7 @@ export function bulkCreateProducts(
       const photoUrl = raw.photoUrl?.trim() || "";
       const description = raw.description?.trim() || "";
       const isActive = raw.active !== false ? 1 : 0;
-      const productId = generateId("prod");
+      const productId = raw.id ?? generateId("prod");
 
       tx.insert(products)
         .values({
@@ -2445,7 +2464,7 @@ export function createCategory(
       throw new Error(`Category "${name}" already exists.`);
     }
 
-    const id = generateId("cat");
+    const id = input.id ?? generateId("cat");
     tx.insert(productCategories)
       .values({
         id,
@@ -2872,7 +2891,7 @@ export function createCustomer(
       throw new Error(`Customer "${name}" already exists.`);
     }
 
-    const id = generateId("cust");
+    const id = input.id ?? generateId("cust");
     tx.insert(customers)
       .values({
         id,
@@ -3132,7 +3151,7 @@ export function createSupplier(
   const nowIso = new Date().toISOString();
 
   const supplierId = db.transaction((tx) => {
-    const id = generateId("sup");
+    const id = input.id ?? generateId("sup");
     tx.insert(suppliers)
       .values({
         id,
@@ -3296,7 +3315,7 @@ export function recordSupplierTransaction(
       throw new Error("Supplier not found.");
     }
 
-    const newId = generateId("stx");
+    const newId = input.id ?? generateId("stx");
     const txNo = `SUP-TXN-${Math.floor(1000 + Math.random() * 9000)}`;
 
     tx.insert(supplierTransactions)

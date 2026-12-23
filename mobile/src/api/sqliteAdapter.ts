@@ -169,6 +169,7 @@ export class ExpoSqliteDrizzleClient implements AuthenticatedApiClient {
     return authenticateWithCredentials(db, {
       identifier: payload.identifier,
       password: payload.password,
+      newPassword: payload.newPassword,
       deviceName: payload.deviceName,
       platform: Platform.OS,
     });
