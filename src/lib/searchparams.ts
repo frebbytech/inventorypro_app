@@ -1,4 +1,5 @@
 import {
+  createLoader,
   createSearchParamsCache,
   createSerializer,
   parseAsInteger,
@@ -8,10 +9,10 @@ import {
 } from "nuqs/server";
 import { z } from "zod";
 
-// Since JSON stringifies JavaScript dates into strings, accept both styles
+// JSON turns dates into text, so this turns them back.
 export const dateRangeSchema = z.object({
-  from: z.date().optional(),
-  to: z.date().optional(),
+  from: z.coerce.date().optional(),
+  to: z.coerce.date().optional(),
 });
 
 export type dateRangeType = z.infer<typeof dateRangeSchema>;
@@ -35,13 +36,19 @@ export const searchParams = {
   categories: parseAsString,
   view: parseAsString.withDefault("table"),
 
-  // 2. Pass the schema directly into parseAsJson as an argument
-  date: parseAsJson(dateRangeSchema).withDefault({
+  date: parseAsJson<dateRangeType>((value) => {
+    const range = dateRangeSchema.safeParse(value);
+    return range.success ? range.data : null;
+  }).withDefault({
     from: undefined,
     to: undefined,
   }),
   stock: parseAsStockFilter.withDefault("all"),
+  sortBy: parseAsString.withDefault(""),
+  sortOrder: parseAsString.withDefault("asc"),
 };
 
 export const searchParamsCache = createSearchParamsCache(searchParams);
+/** For server code that gets the query string itself, not through a page. */
+export const loadSearchParams = createLoader(searchParams);
 export const serialize = createSerializer(searchParams);

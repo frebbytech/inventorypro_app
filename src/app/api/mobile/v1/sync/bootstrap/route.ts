@@ -14,6 +14,9 @@ import { parseSaleDetails } from "@/lib/sale-details";
 
 export const dynamic = "force-dynamic";
 
+/** The phone gets this many sales, each with all its items. */
+const NEWEST_SALES = 500;
+
 function serializeAuditValue(val: unknown): string | null {
   if (val === null || val === undefined) return null;
   if (typeof val === "string") return val;
@@ -90,14 +93,19 @@ export async function GET(req: Request) {
           "c.phonenumber as customer_phone",
           "u.username as cashier_username",
         )
-        .orderByRaw("REPLACE(substr(COALESCE(s.date, s.created_at), 1, 19), ' ', 'T') DESC")
-        .limit(500),
+        .orderBy("s.date", "desc")
+        .limit(NEWEST_SALES),
       db("sale_items as si")
         .leftJoin("products as p", "si.product_id", "p.id")
-        .where("si.tenant_id", tenantId)
-        .select("si.id", "si.sales_id", "si.product_id", "p.name as product_name", "si.quantity", "si.unit_price", "si.created_at")
-        .orderBy("si.created_at", "desc")
-        .limit(2000),
+        .whereIn(
+          "si.sales_id",
+          db("sales")
+            .select("id")
+            .where("tenant_id", tenantId)
+            .orderBy("date", "desc")
+            .limit(NEWEST_SALES),
+        )
+        .select("si.id", "si.sales_id", "si.product_id", "p.name as product_name", "si.quantity", "si.unit_price", "si.created_at"),
       isAdmin
         ? db("users")
             .where("tenant_id", tenantId)

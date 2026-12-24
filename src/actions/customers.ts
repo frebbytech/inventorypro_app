@@ -12,33 +12,6 @@ import { checkRole } from "@/utils/roles";
 import { DEFAULT_TENANT_ID } from "@/lib/tenant";
 import { emitSyncEvent } from "@/lib/sync-bus";
 
-export async function getCustomers(): Promise<Result<CustomerInfoView[]>> {
-  try {
-    const currentUser = await getCurrentUser();
-    if (!currentUser?.id) return Result.fail("Unauthorized");
-    const tenantId = currentUser.tenant_id || DEFAULT_TENANT_ID;
-
-    const customers = await db("v_customer_info")
-      .select(
-        "customer_id as id",
-        "customer_name as name",
-        "address",
-        "phonenumber",
-        "user_id",
-        "user_name",
-        "created_at",
-        "updated_at",
-      )
-      .where("tenant_id", tenantId)
-      .orderBy("created_at", "desc");
-
-    return Result.ok(customers);
-  } catch (error: any) {
-    console.error("Failed to fetch customers:", error);
-    return Result.fail(error?.message || "Failed to fetch customers");
-  }
-}
-
 export async function getCustomer(
   id: string,
 ): Promise<Result<CustomerInfoView>> {

@@ -284,3 +284,5 @@ const styles = StyleSheet.create({
     borderWidth: 1,
   },
 });
+
+export { ErrorBoundary } from "@/components/ErrorBoundary";

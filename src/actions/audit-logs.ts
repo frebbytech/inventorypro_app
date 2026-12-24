@@ -7,31 +7,8 @@ import { checkRole } from "@/utils/roles";
 import { getCurrentUser } from "./_actions";
 import { DEFAULT_TENANT_ID } from "@/lib/tenant";
 
-/**
- * Get all logs – admin gets all in workspace, others see only their own.
- */
-export async function getLogs(): Promise<Result<AuditLogView[]>> {
-  try {
-    const currentUser = await getCurrentUser();
-    if (!currentUser?.id) return Result.fail("Unauthorized");
-    const tenantId = currentUser.tenant_id || DEFAULT_TENANT_ID;
-
-    const query = db("v_audit_logs")
-      .where("tenant_id", tenantId)
-      .select("*")
-      .orderBy("created_at", "desc");
-
-    const isAdmin = await checkRole("admin");
-    if (!isAdmin) {
-      query.where("user_id", currentUser.id);
-    }
-    const logs = await query;
-    return Result.ok(logs);
-  } catch (error: any) {
-    console.error("Failed to fetch logs:", error);
-    return Result.fail(error?.message || "Failed to fetch logs");
-  }
-}
+/** A page about one record shows its newest changes. The Logs page has all of them. */
+const NEWEST = 200;
 
 /**
  * Get a single log by ID.
@@ -76,7 +53,8 @@ export async function getEntityLogs(
     const logs = await db("v_audit_logs")
       .select("*")
       .where({ entity_id: entityId, tenant_id: tenantId })
-      .orderBy("created_at", "desc");
+      .orderBy("created_at", "desc")
+      .limit(NEWEST);
     return Result.ok(logs);
   } catch (error: any) {
     console.error("Failed to fetch entity logs:", error);
@@ -99,7 +77,8 @@ export async function getUserLogs(userId: string): Promise<Result<AuditLogView[]
     const logs = await db("v_audit_logs")
       .select("*")
       .where({ user_id: userId, tenant_id: tenantId })
-      .orderBy("created_at", "desc");
+      .orderBy("created_at", "desc")
+      .limit(NEWEST);
     return Result.ok(logs);
   } catch (error: any) {
     console.error("Failed to fetch user logs:", error);

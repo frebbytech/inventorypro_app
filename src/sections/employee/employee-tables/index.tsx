@@ -35,6 +35,7 @@ export default function EmployeeTable({
     <div className="space-y-4 ">
       <DataTable
         tableName="users"
+        exportList="users"
         columns={columns}
         data={data}
         totalItems={totalData}

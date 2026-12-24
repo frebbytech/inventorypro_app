@@ -6,6 +6,9 @@ import * as reportingViews from "./20261223130000_reporting_views";
 import * as storePermissions from "./20261223140000_store_permissions";
 import * as appendOnlyAuditLog from "./20261223150000_append_only_audit_log";
 import * as authAttempts from "./20261223160000_auth_attempts";
+import * as reportsAtScale from "./20261224100000_reports_at_scale";
+import * as outgoingMessages from "./20261224110000_outgoing_messages";
+import * as errorReports from "./20261224120000_error_reports";
 import { createBaseTables } from "./legacy/base-schema";
 import { createPlatformTables } from "./legacy/platform-schema";
 import { applyMultiTenantSchema } from "./legacy/tenant-schema";
@@ -45,6 +48,9 @@ export const migrations: NamedMigration[] = [
   { name: "20261223140000_store_permissions", ...storePermissions },
   { name: "20261223150000_append_only_audit_log", ...appendOnlyAuditLog },
   { name: "20261223160000_auth_attempts", ...authAttempts },
+  { name: "20261224100000_reports_at_scale", ...reportsAtScale },
+  { name: "20261224110000_outgoing_messages", ...outgoingMessages },
+  { name: "20261224120000_error_reports", ...errorReports },
 ];
 
 /** Built into the server, so the desktop app needs no separate migration files. */

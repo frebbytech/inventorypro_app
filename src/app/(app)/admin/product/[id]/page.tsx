@@ -150,22 +150,17 @@ export default async function ProductPage({
   }
 
   const product = productResult.data;
-  const sales = salesResult.success ? (salesResult.data ?? []) : [];
+  const history = salesResult.success ? salesResult.data : undefined;
+  const sales = history?.sales ?? [];
   const logs = logsResult.success ? (logsResult.data ?? []) : [];
 
   const isActive = Boolean(product.active);
   const stockQuantity = Number(product.stock_quantity) || 0;
   const stockValue = stockQuantity * (Number(product.cost_price) || 0);
 
-  const totalSales = sales.length;
-  const totalRevenue = sales.reduce(
-    (sum, sale) => sum + (Number(sale.subtotal) || 0),
-    0,
-  );
-  const totalUnitsSold = sales.reduce(
-    (sum, sale) => sum + (Number(sale.quantity) || 0),
-    0,
-  );
+  const totalSales = history?.count ?? 0;
+  const totalRevenue = history?.revenue ?? 0;
+  const totalUnitsSold = history?.units ?? 0;
   const lastSaleDate = sales[0]?.sale_date ?? null;
 
   const margin = marginPercent(product.unit_price, product.cost_price);

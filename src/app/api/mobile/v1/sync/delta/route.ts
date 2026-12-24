@@ -2,6 +2,7 @@ import { NextResponse } from "next/server";
 import { readSyncEventsSince } from "@/lib/sync-bus";
 import { enrichSyncEventsBatch, scopeSyncEventsForUser } from "@/lib/sync-delta";
 import { withMobileAuth } from "@/lib/mobile-api";
+import { checkStuckUploads } from "@/lib/stuck-uploads";
 
 export const dynamic = "force-dynamic";
 
@@ -9,6 +10,12 @@ export async function GET(req: Request) {
   return withMobileAuth(req, async ({ session, tenantId }) => {
     const url = new URL(req.url);
     const cursor = Math.max(0, Number(url.searchParams.get("cursor") ?? "0") || 0);
+    await checkStuckUploads({
+      tenantId,
+      user: session,
+      waiting: Number(url.searchParams.get("waiting")),
+      waitingMinutes: Number(url.searchParams.get("waitingMinutes")),
+    });
     const result = await readSyncEventsSince(tenantId, cursor, 500);
     const resetRequired =
       cursor > 0 &&

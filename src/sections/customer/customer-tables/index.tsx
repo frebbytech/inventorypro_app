@@ -22,6 +22,7 @@ export default function CustomerTable({
     <div className="space-y-4 ">
       <DataTable
         tableName="customers"
+        exportList="customers"
         columns={columns}
         data={data}
         totalItems={totalData}

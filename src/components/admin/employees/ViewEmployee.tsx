@@ -101,14 +101,12 @@ export default async function EmployeePage({
   }
 
   const user = userResult.data;
-  const sales = salesResult.success ? (salesResult.data ?? []) : [];
+  const history = salesResult.success ? salesResult.data : undefined;
+  const sales = history?.sales ?? [];
   const logs = logsResult.success ? (logsResult.data ?? []) : [];
 
-  const totalSales = sales.length;
-  const totalRevenue = sales.reduce(
-    (sum, sale) => sum + (Number(sale.total_amount) || 0),
-    0,
-  );
+  const totalSales = history?.count ?? 0;
+  const totalRevenue = history?.revenue ?? 0;
   const averageOrderValue = totalSales > 0 ? totalRevenue / totalSales : 0;
   // Assumes `sales` is sorted most-recent-first, as the original page did.
   const lastSaleDate = sales[0]?.sale_date ?? null;

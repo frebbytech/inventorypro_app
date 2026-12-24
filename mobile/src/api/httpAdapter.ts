@@ -77,6 +77,7 @@ import type {
   UpdateTwoFactorInput,
   UserSessionItem,
 } from "../types/domain";
+import type { WaitingUploads } from "@/db/syncStore";
 
 export interface PlatformServerConfigResponse {
   ok: boolean;
@@ -680,9 +681,16 @@ export class HttpApiClient implements AuthenticatedApiClient {
     });
   }
 
-  syncDelta(cursor: number, tokenOverride?: string): Promise<SyncDeltaResponse> {
+  syncDelta(
+    cursor: number,
+    tokenOverride?: string,
+    uploads?: WaitingUploads,
+  ): Promise<SyncDeltaResponse> {
+    const waiting = uploads?.waiting
+      ? `&waiting=${uploads.waiting}&waitingMinutes=${uploads.waitingMinutes}`
+      : "";
     return this.request<SyncDeltaResponse>(
-      `/api/mobile/v1/sync/delta?cursor=${Math.max(0, Math.trunc(cursor || 0))}`,
+      `/api/mobile/v1/sync/delta?cursor=${Math.max(0, Math.trunc(cursor || 0))}${waiting}`,
       { tokenOverride, timeoutMs: 20000 },
     );
   }

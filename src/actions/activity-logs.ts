@@ -9,28 +9,6 @@ import { getCurrentUser } from "./_actions";
 import { DEFAULT_TENANT_ID } from "@/lib/tenant";
 
 /**
- * Get all activity logs – admin sees all in workspace, others see only their own.
- */
-export async function getActivityLogs() {
-  const currentUser = await getCurrentUser();
-  if (!currentUser?.id) throw new Error("Unauthorized");
-  const userId = currentUser.id;
-  const tenantId = currentUser.tenant_id || DEFAULT_TENANT_ID;
-
-  const query = db("v_activity_logs")
-    .where("tenant_id", tenantId)
-    .select("*")
-    .orderBy("created_at", "desc");
-  const isAdmin = await checkRole("admin");
-  if (!isAdmin) {
-    query.where("user_id", userId);
-  }
-
-  const logs = await query;
-  return logs;
-}
-
-/**
  * Get a single activity log by ID.
  */
 export async function getActivityLog(id: string) {
@@ -54,29 +32,6 @@ export async function getActivityLog(id: string) {
   }
 
   return log;
-}
-
-/**
- * Get activity logs for a specific user within the current workspace.
- */
-export async function getUserActivityLogs(userId: string) {
-  const currentUser = await getCurrentUser();
-  if (!currentUser?.id) throw new Error("Unauthorized");
-  const currentUserId = currentUser.id;
-  const tenantId = currentUser.tenant_id || DEFAULT_TENANT_ID;
-
-  const isAdmin = await checkRole("admin");
-
-  if (!isAdmin && currentUserId !== userId) {
-    throw new Error("Not authorized to view these logs");
-  }
-
-  const logs = await db("v_activity_logs")
-    .select("*")
-    .where({ user_id: userId, tenant_id: tenantId })
-    .orderBy("created_at", "desc");
-
-  return logs;
 }
 
 /**

@@ -2,9 +2,8 @@ import "server-only";
 import db from "@/db/knex";
 import { generateId } from "@/utils/generator";
 import { emitSyncEvent } from "@/lib/sync-bus";
-import { dispatchExpoPushNotifications } from "@/lib/pushNotifications";
-import { buildEmailHtml, escapeHtml, sendBulkEmail } from "@/lib/email";
-import { sendBulkSms } from "@/lib/sms";
+import { queueMessages } from "@/lib/outbox";
+import { buildEmailHtml, escapeHtml } from "@/lib/email";
 import {
   parseDbBool,
   parseMemberSaleAlertChannels,
@@ -32,8 +31,8 @@ export interface MemberSaleAlertDispatchResult {
   dispatched: boolean;
   channels: MobileMemberSaleAlertChannel[];
   inAppRecipients: number;
-  emailSent: number;
-  smsSent: number;
+  emailsQueued: number;
+  smsQueued: number;
   skippedReason?: string;
 }
 
@@ -69,8 +68,8 @@ export async function notifyAdminsOfMemberSale(
       dispatched: false,
       channels: [],
       inAppRecipients: 0,
-      emailSent: 0,
-      smsSent: 0,
+      emailsQueued: 0,
+      smsQueued: 0,
       skippedReason: "actor_is_admin",
     };
   }
@@ -95,8 +94,8 @@ export async function notifyAdminsOfMemberSale(
         dispatched: false,
         channels: [],
         inAppRecipients: 0,
-        emailSent: 0,
-        smsSent: 0,
+        emailsQueued: 0,
+        smsQueued: 0,
         skippedReason: "disabled",
       };
     }
@@ -110,8 +109,8 @@ export async function notifyAdminsOfMemberSale(
         dispatched: false,
         channels: [],
         inAppRecipients: 0,
-        emailSent: 0,
-        smsSent: 0,
+        emailsQueued: 0,
+        smsQueued: 0,
         skippedReason: "no_channels",
       };
     }
@@ -148,8 +147,8 @@ export async function notifyAdminsOfMemberSale(
     const nowIso = new Date().toISOString();
 
     let inAppRecipients = 0;
-    let emailSent = 0;
-    let smsSent = 0;
+    let emailsQueued = 0;
+    let smsQueued = 0;
 
     const tasks: Promise<void>[] = [];
 
@@ -209,10 +208,9 @@ export async function notifyAdminsOfMemberSale(
           }
 
           if (pushItems.length > 0) {
-            await dispatchExpoPushNotifications({
-              tenantId: params.tenantId,
-              items: pushItems,
-            }).catch(() => {});
+            await queueMessages([
+              { tenantId: params.tenantId, channel: "push", content: { items: pushItems } },
+            ]);
           }
         })(),
       );
@@ -263,13 +261,14 @@ export async function notifyAdminsOfMemberSale(
             `,
           });
 
-          const emailRes = await sendBulkEmail(
-            emailRecipients,
-            subject,
-            { text: textBody, html: htmlBody },
-            { tenantId: params.tenantId },
+          await queueMessages(
+            emailRecipients.map((to) => ({
+              tenantId: params.tenantId,
+              channel: "email",
+              content: { to, subject, text: textBody, html: htmlBody },
+            })),
           );
-          emailSent = emailRes.sentCount;
+          emailsQueued = emailRecipients.length;
         })(),
       );
     }
@@ -297,13 +296,14 @@ export async function notifyAdminsOfMemberSale(
           if (smsRecipients.length === 0) return;
 
           const smsMessage = `[${businessName}] ${memberName} made sale #${receiptLabel}: ${formattedTotal} (${itemLabel}, ${paymentLabel}) to ${customerName}.`;
-          const smsRes = await sendBulkSms(
-            smsRecipients,
-            smsMessage.slice(0, 320),
-            undefined,
-            params.tenantId,
-          );
-          smsSent = smsRes.success ? smsRecipients.length : 0;
+          await queueMessages([
+            {
+              tenantId: params.tenantId,
+              channel: "sms",
+              content: { to: smsRecipients, message: smsMessage.slice(0, 320) },
+            },
+          ]);
+          smsQueued = smsRecipients.length;
         })(),
       );
     }
@@ -311,11 +311,11 @@ export async function notifyAdminsOfMemberSale(
     await Promise.allSettled(tasks);
 
     return {
-      dispatched: inAppRecipients > 0 || emailSent > 0 || smsSent > 0,
+      dispatched: inAppRecipients > 0 || emailsQueued > 0 || smsQueued > 0,
       channels,
       inAppRecipients,
-      emailSent,
-      smsSent,
+      emailsQueued,
+      smsQueued,
     };
   } catch (err) {
     console.error("[member-sale-alerts] failed to dispatch admin sale alert:", err);
@@ -323,8 +323,8 @@ export async function notifyAdminsOfMemberSale(
       dispatched: false,
       channels: [],
       inAppRecipients: 0,
-      emailSent: 0,
-      smsSent: 0,
+      emailsQueued: 0,
+      smsQueued: 0,
       skippedReason: "error",
     };
   }

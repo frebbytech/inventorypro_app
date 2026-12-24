@@ -8,8 +8,10 @@ export async function alertStoreAdmins(input: {
   title: string;
   message: string;
   subjectId: string;
+  about?: "security" | "messages" | "sync_conflict" | "failed_sale" | "stuck_uploads";
 }): Promise<void> {
-  console.warn(`[security] ${input.title}`, {
+  const about = input.about ?? "security";
+  console.warn(`[${about}] ${input.title}`, {
     tenantId: input.tenantId,
     subjectId: input.subjectId,
   });
@@ -24,12 +26,12 @@ export async function alertStoreAdmins(input: {
         type: "system",
         title: input.title,
         message: input.message,
-        reference_type: "security",
+        reference_type: about,
         reference_id: input.subjectId,
       });
     }
   } catch (error) {
-    console.error("[security] Could not alert the store's admins:", error);
+    console.error("[alerts] Could not alert the store's admins:", error);
   }
 }
 

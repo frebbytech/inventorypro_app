@@ -4,19 +4,16 @@
 import db from "@/db/knex";
 import {
   CartItem,
-  EmployeeSale,
   InsertSales,
   PaymentInfo,
   PaymentMode,
   Result,
   SaleItem,
-  SaleSummaryView,
 } from "@/types/globals";
 import { currencyFormatter } from "@/config/formatter";
 import { getCurrentUser } from "./_actions";
-import { checkRole } from "@/utils/roles";
 import { revalidatePath } from "next/cache";
-import { HttpStatusError } from "@/lib/mobile-error";
+import { getErrorStatus, HttpStatusError } from "@/lib/mobile-error";
 import { reverseSale } from "@/lib/reverse-sale";
 import { createActivityLog } from "@/lib/activity-log";
 import { createNotification } from "@/lib/notifications";
@@ -27,28 +24,12 @@ import {
 } from "@/lib/sync-bus";
 import { recordSale } from "@/lib/record-sale";
 import { notifyAdminsOfMemberSale } from "@/lib/member-sale-alerts";
+import { recordError } from "@/lib/error-reports";
+import { alertAboutFailedSale } from "@/lib/failed-sales";
 
 // ──────────────────────────────────────────────────────────────
 // 1. Sale Items (tenant-scoped)
 // ──────────────────────────────────────────────────────────────
-
-export async function getProductSales(): Promise<Result<any[]>> {
-  try {
-    const currentUser = await getCurrentUser();
-    if (!currentUser?.id) return Result.fail("Unauthorized");
-    const tenantId = currentUser.tenant_id || DEFAULT_TENANT_ID;
-
-    const productSales = await db("v_sale_items_detail")
-      .select("*")
-      .where("tenant_id", tenantId)
-      .orderBy("created_at", "desc");
-
-    return Result.ok(productSales);
-  } catch (error: any) {
-    console.error("Failed to fetch product sales:", error);
-    return Result.fail(error?.message || "Failed to fetch product sales");
-  }
-}
 
 export async function getProductSale(id: string): Promise<Result<any>> {
   try {
@@ -172,11 +153,11 @@ export async function createProductSales(
   sales: InsertSales,
   cartItems: CartItem[],
 ): Promise<Result<PaymentInfo>> {
-  try {
-    const currentUser = await getCurrentUser();
-    if (!currentUser?.id) return Result.fail("Unauthorized");
-    const tenantId = currentUser.tenant_id || DEFAULT_TENANT_ID;
+  const currentUser = await getCurrentUser();
+  if (!currentUser?.id) return Result.fail("Unauthorized");
+  const tenantId = currentUser.tenant_id || DEFAULT_TENANT_ID;
 
+  try {
     if (!sales.customer?.name) {
       return Result.fail("Customer name is required");
     }
@@ -267,8 +248,11 @@ export async function createProductSales(
 
     return Result.ok({ ...result.body, date: new Date(result.body.date) });
   } catch (error: any) {
-    console.error("Failed to create sale:", error);
-    return Result.fail(error?.message || "Failed to create sale");
+    const { status, message } = getErrorStatus(error);
+    if (status < 500) return Result.fail(message);
+    await recordError({ source: "server", place: "save a sale on the website", error });
+    await alertAboutFailedSale(tenantId, error);
+    return Result.fail("The sale could not be saved. Try again.");
   }
 }
 
@@ -323,54 +307,6 @@ export async function reverseProductSale(input: {
   }
 }
 
-// ──────────────────────────────────────────────────────────────
-// 4. Customer Sales (tenant-scoped)
-// ──────────────────────────────────────────────────────────────
-
-export async function getCustomerSales(): Promise<Result<any[]>> {
-  try {
-    const currentUser = await getCurrentUser();
-    if (!currentUser?.id) return Result.fail("Unauthorized");
-    const tenantId = currentUser.tenant_id || DEFAULT_TENANT_ID;
-
-    const sales = await db("v_sale_summary")
-      .select("*")
-      .where("tenant_id", tenantId)
-      .orderBy("sale_date", "desc");
-
-    return Result.ok(sales);
-  } catch (error: any) {
-    console.error("Failed to fetch customer sales:", error);
-    return Result.fail(error?.message || "Failed to fetch customer sales");
-  }
-}
-
-export async function getSalesSummary(): Promise<Result<SaleSummaryView[]>> {
-  const currentUser = await getCurrentUser();
-  if (!currentUser?.id) return Result.fail("Unauthorized");
-  const tenantId = currentUser.tenant_id || DEFAULT_TENANT_ID;
-
-  const isAdmin = await checkRole("admin");
-
-  try {
-    const query = db("v_sale_summary")
-      .select("*")
-      .where("tenant_id", tenantId)
-      .andWhere("status", "completed")
-      .orderBy("sale_date", "desc");
-
-    if (!isAdmin) {
-      query.andWhere("user_id", currentUser.id);
-    }
-
-    const sales = await query;
-    return Result.ok(sales);
-  } catch (error: any) {
-    console.error("Failed to fetch sales summary:", error);
-    return Result.fail(error?.message || "Failed to fetch sales summary");
-  }
-}
-
 export async function getCustomerSale(id: string): Promise<Result<any>> {
   try {
     const currentUser = await getCurrentUser();
@@ -393,44 +329,57 @@ export async function getCustomerSale(id: string): Promise<Result<any>> {
   }
 }
 
-export async function getCustomerSaleByCustomerID(
-  customerId: string,
-): Promise<Result<any[]>> {
+interface SalesHistory {
+  /** The newest sales. A busy cashier or "Walk-in customer" can have many thousands. */
+  sales: any[];
+  /** Of all completed sales. */
+  count: number;
+  revenue: number;
+}
+
+const HISTORY_LIMIT = 100;
+
+async function salesHistory(
+  whose: { customer_id: string } | { user_id: string },
+): Promise<Result<SalesHistory>> {
   try {
     const currentUser = await getCurrentUser();
     if (!currentUser?.id) return Result.fail("Unauthorized");
-    const tenantId = currentUser.tenant_id || DEFAULT_TENANT_ID;
+    const scope = { ...whose, tenant_id: currentUser.tenant_id || DEFAULT_TENANT_ID };
 
-    const sales = await db("v_sale_summary")
-      .select("*")
-      .where({ customer_id: customerId, tenant_id: tenantId })
-      .orderBy("sale_date", "desc");
+    const [sales, [totals]] = await Promise.all([
+      db("v_sale_summary")
+        .select("*")
+        .where(scope)
+        .orderBy("sale_date", "desc")
+        .limit(HISTORY_LIMIT),
+      db("sales")
+        .where({ ...scope, status: "completed" })
+        .count({ count: "*" })
+        .sum({ revenue: "total_amount_pesewas" }),
+    ]);
 
-    return Result.ok(sales);
+    return Result.ok({
+      sales,
+      count: Number(totals.count) || 0,
+      revenue: (Number(totals.revenue) || 0) / 100,
+    });
   } catch (error: any) {
-    console.error("Failed to fetch sales for customer:", error);
-    return Result.fail(error?.message || "Failed to fetch customer sales");
+    console.error("Failed to fetch the sales history:", error);
+    return Result.fail("The sales could not be loaded. Try again.");
   }
+}
+
+export async function getCustomerSaleByCustomerID(
+  customerId: string,
+): Promise<Result<SalesHistory>> {
+  return salesHistory({ customer_id: customerId });
 }
 
 export async function getEmployeeSales(
   id: string,
-): Promise<Result<EmployeeSale[]>> {
-  try {
-    const currentUser = await getCurrentUser();
-    if (!currentUser?.id) return Result.fail("Unauthorized");
-    const tenantId = currentUser.tenant_id || DEFAULT_TENANT_ID;
-
-    const sales = await db("v_sale_summary")
-      .select("*")
-      .where({ user_id: id, tenant_id: tenantId })
-      .orderBy("sale_date", "desc");
-
-    return Result.ok(sales);
-  } catch (error: any) {
-    console.error("Failed to fetch employee sales:", error);
-    return Result.fail(error?.message || "Failed to fetch employee sales");
-  }
+): Promise<Result<SalesHistory>> {
+  return salesHistory({ user_id: id });
 }
 
 export async function getSalesItemsBySalesId(

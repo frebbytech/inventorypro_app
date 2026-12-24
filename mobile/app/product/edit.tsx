@@ -713,3 +713,5 @@ const styles = StyleSheet.create({
     justifyContent: "center",
   },
 });
+
+export { ErrorBoundary } from "@/components/ErrorBoundary";

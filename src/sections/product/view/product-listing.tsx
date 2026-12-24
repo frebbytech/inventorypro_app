@@ -2,9 +2,9 @@ import PageContainer from "@/components/layout/page-container";
 import ProductTable from "../product-tables";
 import { Heading } from "@/components/ui/heading";
 import { searchParamsCache } from "@/lib/searchparams";
-import { getAllProducts } from "@/constants/mock-api";
+import { loadList } from "@/lib/lists";
+import { getCurrentUser } from "@/actions/_actions";
 import { AddProduct } from "@/components/admin/products/AddProduct";
-import { ProductCatalogView } from "@/types/globals";
 import { getCategories } from "@/actions/product-category";
 import TableSkeleton from "@/components/custom/skeleton/TableSkeleton";
 import { Suspense } from "react";
@@ -13,23 +13,12 @@ import { BulkImportDialog } from "@/components/admin/import/BulkImportDialog";
 
 export default async function ProductListingPage() {
   // Showcasing the use of search params cache in nested RSCs
-  const page = searchParamsCache.get("page");
-  const search = searchParamsCache.get("q");
-  const pageLimit = searchParamsCache.get("limit");
-  const categories = searchParamsCache.get("categories");
-
-  const filters = {
-    page,
-    limit: pageLimit,
-    ...(search && { search }),
-    ...(categories && { categories: categories }),
-  };
-
   const productCategories = await getCategories();
-  const details = await getAllProducts();
-  const products = await details.getPaginated(filters);
-  const totalProducts = products.total_records;
-  const filteredProducts: ProductCatalogView[] = products.records || [];
+  const { records, total_records: total } = await loadList(
+    "products",
+    await getCurrentUser(),
+    searchParamsCache.all(),
+  );
 
 
 
@@ -44,7 +33,7 @@ export default async function ProductListingPage() {
     <PageContainer>
       <div className="space-y-6">
         <Heading
-          title={`Products (${totalProducts})`}
+          title={`Products (${total})`}
           description="Easily manage all product listings, descriptions, categories, and relevant details for seamless inventory."
           button={
             <div className="flex items-center justify-end gap-3">
@@ -60,8 +49,8 @@ export default async function ProductListingPage() {
 
         <Suspense fallback={<TableSkeleton />}>
           <ProductTable
-            data={filteredProducts}
-            totalData={totalProducts || 0}
+            data={records}
+            totalData={total}
             categoryList={categoriesLabels || []}
           />
         </Suspense>

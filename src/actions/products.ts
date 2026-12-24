@@ -341,34 +341,58 @@ export async function findProductByBarcode(
   }
 }
 
+interface ProductSalesHistory {
+  /** The newest sales of the product. */
+  sales: ProductSalesView[];
+  /** Of all completed sales. */
+  count: number;
+  units: number;
+  revenue: number;
+}
+
 export async function getProductSales(
   id: string,
-): Promise<Result<ProductSalesView[]>> {
+): Promise<Result<ProductSalesHistory>> {
   try {
     const currentUser = await getCurrentUser();
     if (!currentUser?.id) return Result.fail("Unauthorized");
     const tenantId = currentUser.tenant_id || DEFAULT_TENANT_ID;
 
-    const products: ProductSalesView[] = await db("v_sale_items_detail")
-      .select(
-        "sale_item_id as id",
-        "product_id",
-        "product_name",
-        "unit_price",
-        "quantity",
-        "subtotal",
-        "customer_name",
-        "sale_date",
-        "user_id",
-        "user_name as created_by",
-      )
-      .where({ product_id: id, tenant_id: tenantId })
-      .orderBy("sale_date", "desc");
+    const [sales, [counted], [totals]] = await Promise.all([
+      db("v_sale_items_detail")
+        .select(
+          "sale_item_id as id",
+          "product_id",
+          "product_name",
+          "unit_price",
+          "quantity",
+          "subtotal",
+          "customer_name",
+          "sale_date",
+          "user_id",
+          "user_name as created_by",
+        )
+        .where({ product_id: id, tenant_id: tenantId })
+        .orderBy("sale_date", "desc")
+        .limit(100),
+      db("sale_items as i")
+        .join("sales as s", "s.id", "i.sales_id")
+        .where({ "i.product_id": id, "s.tenant_id": tenantId, "s.status": "completed" })
+        .count({ count: "*" }),
+      db("product_sales_totals")
+        .where({ product_id: id, tenant_id: tenantId })
+        .sum({ units: "quantity", revenue: "revenue_pesewas" }),
+    ]);
 
-    return Result.ok(products);
+    return Result.ok({
+      sales,
+      count: Number(counted.count) || 0,
+      units: Number(totals.units) || 0,
+      revenue: (Number(totals.revenue) || 0) / 100,
+    });
   } catch (error: any) {
-    console.error("Failed to fetch products:", error);
-    return Result.fail(error?.message || "Failed to fetch products");
+    console.error("Failed to fetch the sales of a product:", error);
+    return Result.fail("The sales could not be loaded. Try again.");
   }
 }
 

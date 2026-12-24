@@ -1,4 +1,4 @@
-import { afterEach, beforeAll, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeAll, describe, expect, it } from "vitest";
 import { PATCH as notificationsSettingsPatch } from "@/app/api/mobile/v1/settings/notifications/route";
 import { POST as mobileProductsPost } from "@/app/api/mobile/v1/products/route";
 import { POST as mobileSalesPost } from "@/app/api/mobile/v1/sales/route";
@@ -10,11 +10,9 @@ import {
   hashPassword,
   registerWorkspaceAccount,
 } from "@/lib/auth";
-import * as emailMod from "@/lib/email";
 import { notifyAdminsOfMemberSale } from "@/lib/member-sale-alerts";
 import { getTenantStoreProfile } from "@/lib/mobile-api";
 import { setExpoPushTransportForTests } from "@/lib/pushNotifications";
-import * as smsMod from "@/lib/sms";
 import { generateId } from "@/utils/generator";
 
 describe("Member Sale Alerts Settings & Multi-Channel Admin Dispatch", () => {
@@ -25,6 +23,12 @@ describe("Member Sale Alerts Settings & Multi-Channel Admin Dispatch", () => {
   let memberId = "";
   let memberToken = "";
   let productId = "";
+
+  const queued = (): Promise<{ channel: string; content: string }[]> =>
+    db("outgoing_messages")
+      .where("tenant_id", tenantId)
+      .whereNot("channel", "push")
+      .select("channel", "content");
 
   beforeAll(async () => {
     await seedInitialAdmin();
@@ -98,7 +102,6 @@ describe("Member Sale Alerts Settings & Multi-Channel Admin Dispatch", () => {
   });
 
   afterEach(() => {
-    vi.restoreAllMocks();
     setExpoPushTransportForTests(null);
   });
 
@@ -163,13 +166,6 @@ describe("Member Sale Alerts Settings & Multi-Channel Admin Dispatch", () => {
   });
 
   it("respects toggle & selected channels, skips admin actors, and escapes HTML in email", async () => {
-    const emailSpy = vi
-      .spyOn(emailMod, "sendBulkEmail")
-      .mockResolvedValue({ success: true, sentCount: 1, failedCount: 0, results: [] });
-    const smsSpy = vi
-      .spyOn(smsMod, "sendBulkSms")
-      .mockResolvedValue({ success: true });
-
     // Disabled -> skips dispatch
     await db("settings")
       .where({ tenant_id: tenantId })
@@ -190,8 +186,7 @@ describe("Member Sale Alerts Settings & Multi-Channel Admin Dispatch", () => {
     });
     expect(disabledRes.dispatched).toBe(false);
     expect(disabledRes.skippedReason).toBe("disabled");
-    expect(emailSpy).not.toHaveBeenCalled();
-    expect(smsSpy).not.toHaveBeenCalled();
+    expect(await queued()).toEqual([]);
 
     // Enabled for Email + SMS only, actor = admin -> skips
     await db("settings")
@@ -240,16 +235,14 @@ describe("Member Sale Alerts Settings & Multi-Channel Admin Dispatch", () => {
 
     expect(emailOnlyRes.dispatched).toBe(true);
     expect(emailOnlyRes.inAppRecipients).toBe(0);
-    expect(emailOnlyRes.smsSent).toBe(0);
-    expect(emailOnlyRes.emailSent).toBe(1);
-    expect(smsSpy).not.toHaveBeenCalled();
-    expect(emailSpy).toHaveBeenCalledTimes(1);
+    expect(emailOnlyRes.smsQueued).toBe(0);
+    expect(emailOnlyRes.emailsQueued).toBe(1);
 
-    const [recipients, , content, opts] = emailSpy.mock.calls[0];
-    expect(recipients.length).toBeGreaterThan(0);
-    expect(content.html).toContain("&lt;script&gt;alert(1)&lt;/script&gt;");
-    expect(content.html).not.toContain("<script>alert(1)</script>");
-    expect(opts?.tenantId).toBe(tenantId);
+    const messages = await queued();
+    expect(messages.map(({ channel }) => channel)).toEqual(["email"]);
+    const { html } = JSON.parse(messages[0].content);
+    expect(html).toContain("&lt;script&gt;alert(1)&lt;/script&gt;");
+    expect(html).not.toContain("<script>alert(1)</script>");
 
     const afterNotifs = await db("notifications")
       .where({ tenant_id: tenantId, user_id: adminId })
@@ -258,7 +251,7 @@ describe("Member Sale Alerts Settings & Multi-Channel Admin Dispatch", () => {
     expect(Number(afterNotifs?.cnt)).toBe(Number(beforeNotifs?.cnt));
   });
 
-  it("triggers selected admin alerts when a member makes a POS sale, without blocking failures", async () => {
+  it("triggers selected admin alerts when a member makes a POS sale", async () => {
     await notificationsSettingsPatch(
       new Request("http://localhost/api/mobile/v1/settings/notifications", {
         method: "PATCH",
@@ -273,13 +266,7 @@ describe("Member Sale Alerts Settings & Multi-Channel Admin Dispatch", () => {
       }),
     );
 
-    // Simulate SMS failure + Email success to confirm checkout stays non-blocking
-    const emailSpy = vi
-      .spyOn(emailMod, "sendBulkEmail")
-      .mockResolvedValue({ success: true, sentCount: 1, failedCount: 0, results: [] });
-    const smsSpy = vi
-      .spyOn(smsMod, "sendBulkSms")
-      .mockRejectedValue(new Error("Simulated SMS timeout"));
+    await db("outgoing_messages").where("tenant_id", tenantId).del();
 
     // 1. Online mobile POS checkout by member
     const memberSaleRes = await mobileSalesPost(
@@ -309,8 +296,7 @@ describe("Member Sale Alerts Settings & Multi-Channel Admin Dispatch", () => {
       .first();
     expect(adminNotif).toBeTruthy();
     expect(adminNotif?.type).toBe("sale");
-    expect(emailSpy).toHaveBeenCalledTimes(1);
-    expect(smsSpy).toHaveBeenCalledTimes(1);
+    expect((await queued()).map(({ channel }) => channel).sort()).toEqual(["email", "sms"]);
 
     // Member who created the sale should NOT get a self-alert from member-sale-alerts
     const memberSelfAlert = await db("notifications")
@@ -372,6 +358,6 @@ describe("Member Sale Alerts Settings & Multi-Channel Admin Dispatch", () => {
         .where({ tenant_id: tenantId, receipt_number: mergeReceiptNo })
         .first("id"),
     ).toBeUndefined();
-    expect(emailSpy).toHaveBeenCalledTimes(1);
+    expect(await queued()).toHaveLength(2);
   });
 });

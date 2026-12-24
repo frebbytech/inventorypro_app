@@ -16,6 +16,8 @@ export interface MobilePushMessageItem {
 export interface ExpoPushSendResult {
   attempted: number;
   sent: number;
+  /** Messages that the push service did not take, for example because it was down. */
+  failed: number;
   deactivatedTokens: number;
   skippedReason?: string;
 }
@@ -188,16 +190,16 @@ export async function dispatchExpoPushNotifications(params: {
   items: MobilePushMessageItem[];
 }): Promise<ExpoPushSendResult> {
   if (!params.tenantId || params.items.length === 0) {
-    return { attempted: 0, sent: 0, deactivatedTokens: 0, skippedReason: "empty" };
+    return { attempted: 0, sent: 0, failed: 0, deactivatedTokens: 0, skippedReason: "empty" };
   }
 
   if (process.env.DISABLE_EXPO_PUSH === "true") {
-    return { attempted: 0, sent: 0, deactivatedTokens: 0, skippedReason: "disabled_by_env" };
+    return { attempted: 0, sent: 0, failed: 0, deactivatedTokens: 0, skippedReason: "disabled_by_env" };
   }
 
   // Skip real network dispatch automatically in Vitest unless a mock transport is installed
   if (process.env.VITEST && !customTransportForTests) {
-    return { attempted: 0, sent: 0, deactivatedTokens: 0, skippedReason: "test_env" };
+    return { attempted: 0, sent: 0, failed: 0, deactivatedTokens: 0, skippedReason: "test_env" };
   }
 
 
@@ -208,14 +210,14 @@ export async function dispatchExpoPushNotifications(params: {
     .catch(() => null);
 
   if (settingsRow && !parseBoolFlag(settingsRow.notification_push, true)) {
-    return { attempted: 0, sent: 0, deactivatedTokens: 0, skippedReason: "push_disabled" };
+    return { attempted: 0, sent: 0, failed: 0, deactivatedTokens: 0, skippedReason: "push_disabled" };
   }
 
   const userIds = Array.from(
     new Set(params.items.map((item) => item.userId).filter(Boolean)),
   );
   if (userIds.length === 0) {
-    return { attempted: 0, sent: 0, deactivatedTokens: 0, skippedReason: "no_users" };
+    return { attempted: 0, sent: 0, failed: 0, deactivatedTokens: 0, skippedReason: "no_users" };
   }
 
   const tokenRows = await db("mobile_push_tokens")
@@ -224,7 +226,7 @@ export async function dispatchExpoPushNotifications(params: {
     .select("user_id", "token");
 
   if (tokenRows.length === 0) {
-    return { attempted: 0, sent: 0, deactivatedTokens: 0, skippedReason: "no_tokens" };
+    return { attempted: 0, sent: 0, failed: 0, deactivatedTokens: 0, skippedReason: "no_tokens" };
   }
 
   const tokensByUser = new Map<string, string[]>();
@@ -263,7 +265,7 @@ export async function dispatchExpoPushNotifications(params: {
   }
 
   if (messages.length === 0) {
-    return { attempted: 0, sent: 0, deactivatedTokens: 0, skippedReason: "no_valid_tokens" };
+    return { attempted: 0, sent: 0, failed: 0, deactivatedTokens: 0, skippedReason: "no_valid_tokens" };
   }
 
   const headers: Record<string, string> = {
@@ -278,6 +280,7 @@ export async function dispatchExpoPushNotifications(params: {
 
   const transport = customTransportForTests ?? defaultExpoPushTransport;
   let sent = 0;
+  let failed = 0;
   const tokensToDeactivate: string[] = [];
 
   for (let i = 0; i < messages.length; i += 100) {
@@ -298,9 +301,11 @@ export async function dispatchExpoPushNotifications(params: {
             }
           });
         }
+      } else {
+        failed += chunk.length;
       }
     } catch {
-      // Non-blocking: transient Expo Push API failures must never disrupt POS flows
+      failed += chunk.length;
     }
   }
 
@@ -319,6 +324,7 @@ export async function dispatchExpoPushNotifications(params: {
   return {
     attempted: messages.length,
     sent,
+    failed,
     deactivatedTokens,
   };
 }

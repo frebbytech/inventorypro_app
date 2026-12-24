@@ -11,10 +11,10 @@ import { getSettings } from "./settings";
 import { createNotification } from "@/lib/notifications";
 import { createActivityLog } from "@/lib/activity-log";
 import { revalidatePath } from "next/cache";
-import { sendSingleSms } from "@/lib/sms";
-import { sendSingleEmail } from "@/lib/email";
+import { queueMessages } from "@/lib/outbox";
 import { toCedis } from "@/lib/money";
 import { DEFAULT_TENANT_ID } from "@/lib/tenant";
+import { dayRange } from "@/lib/sales-totals";
 const BUSINESS_TIMEZONE = process.env.BUSINESS_TIMEZONE || "Africa/Accra";
 
 /**
@@ -50,7 +50,7 @@ async function generateDailySalesReport(
     const salesForDate = await db("v_sale_summary")
       .select("*")
       .where("tenant_id", tenantId)
-      .andWhereRaw("DATE(sale_date) = ?", [dateStr]);
+      .whereBetween("sale_date", dayRange(dateStr));
 
     let totalSalesAmount = 0;
     const totalTransactions = salesForDate.length;
@@ -102,7 +102,7 @@ async function generateDailySalesReport(
     const itemsForDate = await db("v_sale_items_detail")
       .select("*")
       .where({ tenant_id: tenantId, status: "completed" })
-      .andWhereRaw("DATE(sale_date) = ?", [dateStr]);
+      .whereBetween("sale_date", dayRange(dateStr));
 
     let totalCost = 0;
     let totalItemsSold = 0;
@@ -193,559 +193,187 @@ async function generateDailySalesReport(
   }
 }
 
-/**
- * Send Daily Sales Report to workspace admins via configured channels
- */
-export async function sendDailySalesReport(options?: {
+interface DispatchOptions {
   dateStr?: string;
+  /** Send it again, also when it was sent before. */
   force?: boolean;
-}): Promise<Result<{ report: DailySalesReport; dispatchSummary: any }>> {
-  try {
-    const dateStr = options?.dateStr || getTodayDateString();
-    const force = options?.force ?? false;
+}
 
+type DispatchResult = Result<{ report: DailySalesReport; dispatchSummary: any }>;
+
+/** Send the daily sales report to all admins of the store, over the channels in the settings. */
+export async function sendDailySalesReport(options: DispatchOptions = {}): Promise<DispatchResult> {
+  const result = await dispatchDailyReport(options);
+  try {
+    revalidatePath("/admin/reports/daily");
+    revalidatePath("/admin/summary");
+    revalidatePath("/admin/settings");
+  } catch {
+    // The phone's request has no page to load again.
+  }
+  return result;
+}
+
+/** The scheduled job sends it in the name of one admin, and only to them. */
+export async function sendDailySalesReportAuto(
+  options: DispatchOptions & { userId: string },
+): Promise<DispatchResult> {
+  return dispatchDailyReport(options, options.userId);
+}
+
+async function dispatchDailyReport(
+  { dateStr = getTodayDateString(), force = false }: DispatchOptions,
+  onlyAdminId?: string,
+): Promise<DispatchResult> {
+  try {
     const currentUser = await getCurrentUser();
     if (
       !currentUser ||
+      (onlyAdminId && currentUser.id !== onlyAdminId) ||
       !["admin", "super_admin", "manager"].includes(currentUser.role)
     ) {
       return Result.fail("Unauthorized: admin access required");
     }
     const tenantId = currentUser.tenant_id || DEFAULT_TENANT_ID;
 
-    const [settingsRes, adminUsers, existingReport] = await Promise.all([
-      getSettings(),
-      db("users")
-        .select(
-          "id",
-          "email",
-          "phonenumber",
-          "username",
-          "firstname",
-          "lastname",
-        )
-        .where("tenant_id", tenantId)
-        .whereIn("role", ["admin", "super_admin", "manager"]),
-      db("daily_sales_reports")
-        .where({ report_date: dateStr, tenant_id: tenantId })
-        .first(),
-    ]);
-
-    const settings = settingsRes.data;
-
-    const previousLogs: Record<string, any> = (() => {
-      try {
-        return existingReport?.dispatch_logs
-          ? JSON.parse(existingReport.dispatch_logs)
-          : {};
-      } catch {
-        return {};
-      }
-    })();
-
+    const existingReport = await db("daily_sales_reports")
+      .where({ report_date: dateStr, tenant_id: tenantId })
+      .first();
     if (existingReport?.status === "dispatched" && !force) {
       return Result.ok({
         report: existingReport as DailySalesReport,
-        dispatchSummary: previousLogs,
+        dispatchSummary: readJson(existingReport.dispatch_logs, {}),
       });
     }
 
-    const reportRes = await generateDailySalesReport(
-      dateStr,
-      tenantId,
-      currentUser.id,
-    );
+    const [{ data: settings }, admins, reportRes] = await Promise.all([
+      getSettings(),
+      db("users")
+        .select("id", "email", "phonenumber")
+        .where("tenant_id", tenantId)
+        .whereIn("role", ["admin", "super_admin", "manager"])
+        .modify((query) => {
+          if (onlyAdminId) query.where("id", onlyAdminId);
+        }),
+      generateDailySalesReport(dateStr, tenantId, currentUser.id),
+    ]);
     if (!reportRes.success || !reportRes.data) {
-      return Result.fail(
-        reportRes.message || "Could not generate report for dispatch",
-      );
+      return Result.fail(reportRes.message || "Could not generate report for dispatch");
     }
     const report = reportRes.data;
 
-    const targetEmail =
-      settings?.eod_admin_email || currentUser?.email || adminUsers[0]?.email;
+    const channels = readJson<string[]>(settings?.eod_channels, ["in_app", "email", "sms"]);
+    const targetEmail = settings?.eod_admin_email || currentUser.email || admins[0]?.email;
     const targetPhone =
-      settings?.eod_admin_phone ||
-      currentUser?.phonenumber ||
-      adminUsers[0]?.phonenumber;
+      settings?.eod_admin_phone || currentUser.phonenumber || admins[0]?.phonenumber;
+    const total = currencyFormatter(report.total_sales_amount);
+    const profit = currencyFormatter(report.gross_profit);
+    const summary: Record<string, any> = { sent_at: new Date().toISOString() };
 
-    let configuredChannels: string[] = ["in_app", "email", "sms"];
-    if (settings?.eod_channels) {
-      try {
-        configuredChannels = JSON.parse(settings.eod_channels);
-      } catch {
-        configuredChannels = ["in_app", "email", "sms"];
-      }
+    if (channels.includes("in_app")) {
+      const results = await Promise.all(
+        admins.map((admin: { id: string }) =>
+          createNotification({
+            tenant_id: tenantId,
+            user_id: admin.id,
+            type: "report",
+            title: `📊 EOD Daily Sales Report (${dateStr})`,
+            message: `End of business hour summary: Total Revenue: ${total} | Orders: ${report.completed_transactions} | Profit: ${profit}`,
+            reference_type: "daily_sales_report",
+            reference_id: report.id,
+          }),
+        ),
+      );
+      const recipientCount = results.filter((result) => result.success).length;
+      summary.in_app = {
+        sent: recipientCount > 0,
+        recipientCount,
+        failedCount: results.length - recipientCount,
+      };
     }
 
-    const formattedTotal = currencyFormatter(report.total_sales_amount);
-    const formattedProfit = currencyFormatter(report.gross_profit);
-
-    const logBroadcast = (
-      channel: "email" | "sms",
-      subject: string,
-      content: string,
-      status: "sent" | "failed",
-    ) =>
-      db("broadcast_messages")
-        .insert({
-          id: generateId(),
-          tenant_id: tenantId,
-          sender_id: currentUser?.id || "system",
-          sender_name: "Automated Sales Reporter",
-          recipient_group: "admin",
-          channel,
-          subject,
-          content,
-          recipient_count: 1,
-          status,
-          created_at: db.fn.now(),
-        })
-        .catch((err) =>
-          console.error(
-            `EOD report ${dateStr}: failed to log ${channel} broadcast`,
-            err,
-          ),
-        );
-
-    const channelJobs: Promise<[string, any]>[] = [];
-
-    if (configuredChannels.includes("in_app")) {
-      if (previousLogs.in_app?.sent) {
-        channelJobs.push(Promise.resolve(["in_app", previousLogs.in_app]));
-      } else {
-        channelJobs.push(
-          (async (): Promise<[string, any]> => {
-            const title = `📊 EOD Daily Sales Report (${dateStr})`;
-            const message = `End of business hour summary: Total Revenue: ${formattedTotal} | Orders: ${report.completed_transactions} | Profit: ${formattedProfit}`;
-
-            const results = await Promise.allSettled(
-              adminUsers
-                .filter((a) => a.id)
-                .map((admin) =>
-                  createNotification({
-                    tenant_id: tenantId,
-                    user_id: admin.id,
-                    type: "report",
-                    title,
-                    message,
-                    reference_type: "daily_sales_report",
-                    reference_id: report.id,
-                  }),
-                ),
-            );
-            const sentCount = results.filter(
-              (r) => r.status === "fulfilled",
-            ).length;
-
-            return [
-              "in_app",
-              {
-                sent: sentCount > 0,
-                recipientCount: sentCount,
-                failedCount: results.length - sentCount,
-              },
-            ];
-          })(),
-        );
-      }
-    }
-
-    const emailEnabled =
-      configuredChannels.includes("email") &&
-      (settings?.notification_email ?? true);
-    if (emailEnabled) {
-      if (previousLogs.email?.sent) {
-        channelJobs.push(Promise.resolve(["email", previousLogs.email]));
-      } else if (!targetEmail) {
-        channelJobs.push(
-          Promise.resolve([
-            "email",
-            {
-              sent: false,
-              skipped: true,
-              reason: "No target email configured",
-            },
-          ]),
-        );
-      } else {
-        channelJobs.push(
-          (async (): Promise<[string, any]> => {
-            const subject = `📊 Daily Sales Report for ${dateStr} - ${formattedTotal}`;
-            const text = `Daily Sales Summary for ${dateStr}:\n- Total Sales: ${formattedTotal}\n- Completed Orders: ${report.completed_transactions}\n- Items Sold: ${report.total_items_sold}\n- Gross Profit: ${formattedProfit}`;
-            try {
-              await sendSingleEmail(targetEmail, subject, { text });
-              await logBroadcast("email", subject, text, "sent");
-              return ["email", { sent: true, targetEmail }];
-            } catch (err: any) {
-              console.error(
-                `EOD report ${dateStr}: email dispatch failed`,
-                err,
-              );
-              await logBroadcast("email", subject, text, "failed");
-              return [
-                "email",
-                { sent: false, targetEmail, error: "Email delivery failed." },
-              ];
-            }
-          })(),
-        );
-      }
-    }
-
-    const smsEnabled =
-      configuredChannels.includes("sms") &&
-      (settings?.notification_sms ?? true);
-    if (smsEnabled) {
-      if (previousLogs.sms?.sent) {
-        channelJobs.push(Promise.resolve(["sms", previousLogs.sms]));
-      } else if (!targetPhone) {
-        channelJobs.push(
-          Promise.resolve([
-            "sms",
-            {
-              sent: false,
-              skipped: true,
-              reason: "No target phone configured",
-            },
-          ]),
-        );
-      } else {
-        channelJobs.push(
-          (async (): Promise<[string, any]> => {
-            const subject = "Daily Sales SMS";
-            const text = `[STORE EOD REPORT ${dateStr}] Sales: ${formattedTotal} | Orders: ${report.completed_transactions} | Profit: ${formattedProfit}.`;
-            try {
-              await sendSingleSms(targetPhone, text, "InvPro");
-              await logBroadcast("sms", subject, text, "sent");
-              return ["sms", { sent: true, targetPhone }];
-            } catch (err: any) {
-              console.error(`EOD report ${dateStr}: sms dispatch failed`, err);
-              await logBroadcast("sms", subject, text, "failed");
-              return [
-                "sms",
-                { sent: false, targetPhone, error: "SMS delivery failed." },
-              ];
-            }
-          })(),
-        );
-      }
-    }
-
-    const settled = await Promise.all(channelJobs);
-    const dispatchResults: Record<string, any> = {
-      sent_at: new Date().toISOString(),
+    // The queue sends these, tries again when that fails, and notes the outcome in Messages.
+    const addToMessages = async (channel: "email" | "sms", subject: string, content: string) => {
+      const id = generateId();
+      await db("broadcast_messages").insert({
+        id,
+        tenant_id: tenantId,
+        sender_id: currentUser.id,
+        sender_name: "Automated Sales Reporter",
+        recipient_group: "admin",
+        channel,
+        subject,
+        content,
+        recipient_count: 1,
+        status: "queued",
+        created_at: db.fn.now(),
+      });
+      return id;
     };
-    for (const [name, result] of settled) dispatchResults[name] = result;
 
-    const allAttemptedSent = settled
-      .filter(([, r]) => !r.skipped)
-      .every(([, r]) => r.sent);
+    if (channels.includes("email") && (settings?.notification_email ?? true)) {
+      if (targetEmail) {
+        const subject = `📊 Daily Sales Report for ${dateStr} - ${total}`;
+        const text = `Daily Sales Summary for ${dateStr}:\n- Total Sales: ${total}\n- Completed Orders: ${report.completed_transactions}\n- Items Sold: ${report.total_items_sold}\n- Gross Profit: ${profit}`;
+        const broadcastId = await addToMessages("email", subject, text);
+        await queueMessages([
+          { tenantId, broadcastId, channel: "email", content: { to: targetEmail, subject, text } },
+        ]);
+        summary.email = { sent: true, queued: true, targetEmail };
+      } else {
+        summary.email = { sent: false, skipped: true, reason: "No target email configured" };
+      }
+    }
 
+    if (channels.includes("sms") && (settings?.notification_sms ?? true)) {
+      if (targetPhone) {
+        const message = `[STORE EOD REPORT ${dateStr}] Sales: ${total} | Orders: ${report.completed_transactions} | Profit: ${profit}.`;
+        const broadcastId = await addToMessages("sms", "Daily Sales SMS", message);
+        await queueMessages([
+          {
+            tenantId,
+            broadcastId,
+            channel: "sms",
+            content: { to: [targetPhone], message, senderId: "InvPro" },
+          },
+        ]);
+        summary.sms = { sent: true, queued: true, targetPhone };
+      } else {
+        summary.sms = { sent: false, skipped: true, reason: "No target phone configured" };
+      }
+    }
+
+    const isComplete = summary.in_app?.sent ?? true;
     await db("daily_sales_reports")
       .where({ id: report.id, tenant_id: tenantId })
       .update({
-        status: allAttemptedSent ? "dispatched" : "partial",
-        dispatch_logs: JSON.stringify(dispatchResults),
+        status: isComplete ? "dispatched" : "partial",
+        dispatch_logs: JSON.stringify(summary),
         updated_at: db.fn.now(),
       });
 
     await createActivityLog({
       activity_type: "daily_sales_report_sent",
       title: `Daily Sales Report sent for ${dateStr}`,
-      description: `Dispatched via ${configuredChannels.join(", ")} | Revenue: ${formattedTotal}`,
-      metadata: { report_id: report.id, dispatchResults },
+      description: `Dispatched via ${channels.join(", ")} | Revenue: ${total}`,
+      metadata: { report_id: report.id, dispatchResults: summary },
     }).catch(() => {});
-
-    try {
-      revalidatePath("/admin/reports/daily");
-      revalidatePath("/admin/summary");
-      revalidatePath("/admin/settings");
-    } catch {
-      // Ignore outside Next.js render context
-    }
 
     const updatedReport = (await db("daily_sales_reports")
       .where({ id: report.id, tenant_id: tenantId })
       .first()) as DailySalesReport;
-
-    return Result.ok({
-      report: updatedReport,
-      dispatchSummary: dispatchResults,
-    });
+    return Result.ok({ report: updatedReport, dispatchSummary: summary });
   } catch (error: any) {
     console.error("Failed to send daily sales report:", error);
     return Result.fail(error?.message || "Failed to send daily sales report");
   }
 }
 
-export async function sendDailySalesReportAuto(options?: {
-  dateStr?: string;
-  force?: boolean;
-  userId: string;
-}): Promise<Result<{ report: DailySalesReport; dispatchSummary: any }>> {
+function readJson<T>(text: string | null | undefined, fallback: T): T {
   try {
-    const dateStr = options?.dateStr || getTodayDateString();
-    const force = options?.force ?? false;
-    const userId = options?.userId;
-
-    // The scheduled job runs in the name of the store's admin.
-    const currentUser = await getCurrentUser();
-    if (
-      !currentUser ||
-      currentUser.id !== userId ||
-      !["admin", "super_admin", "manager"].includes(currentUser.role)
-    ) {
-      return Result.fail("Unauthorized: admin access required");
-    }
-    const tenantId = currentUser.tenant_id || DEFAULT_TENANT_ID;
-
-    const [settingsRes, adminUsers, existingReport] = await Promise.all([
-      getSettings(),
-      db("users")
-        .select(
-          "id",
-          "email",
-          "phonenumber",
-          "username",
-          "firstname",
-          "lastname",
-        )
-        .where("tenant_id", tenantId)
-        .whereIn("role", ["admin", "super_admin", "manager"])
-        .andWhere({ id: userId }),
-      db("daily_sales_reports")
-        .where({ report_date: dateStr, tenant_id: tenantId })
-        .first(),
-    ]);
-
-    const settings = settingsRes.data;
-
-    const previousLogs: Record<string, any> = (() => {
-      try {
-        return existingReport?.dispatch_logs
-          ? JSON.parse(existingReport.dispatch_logs)
-          : {};
-      } catch {
-        return {};
-      }
-    })();
-
-    if (existingReport?.status === "dispatched" && !force) {
-      return Result.ok({
-        report: existingReport as DailySalesReport,
-        dispatchSummary: previousLogs,
-      });
-    }
-
-    const reportRes = await generateDailySalesReport(
-      dateStr,
-      tenantId,
-      currentUser.id,
-    );
-    if (!reportRes.success || !reportRes.data) {
-      return Result.fail(
-        reportRes.message || "Could not generate report for dispatch",
-      );
-    }
-    const report = reportRes.data;
-
-    const targetEmail =
-      settings?.eod_admin_email || currentUser?.email || adminUsers[0]?.email;
-    const targetPhone =
-      settings?.eod_admin_phone ||
-      currentUser?.phonenumber ||
-      adminUsers[0]?.phonenumber;
-
-    let configuredChannels: string[] = ["in_app", "email", "sms"];
-    if (settings?.eod_channels) {
-      try {
-        configuredChannels = JSON.parse(settings.eod_channels);
-      } catch {
-        configuredChannels = ["in_app", "email", "sms"];
-      }
-    }
-
-    const formattedTotal = currencyFormatter(report.total_sales_amount);
-    const formattedProfit = currencyFormatter(report.gross_profit);
-
-    const logBroadcast = (
-      channel: "email" | "sms",
-      subject: string,
-      content: string,
-      status: "sent" | "failed",
-    ) =>
-      db("broadcast_messages")
-        .insert({
-          id: generateId(),
-          tenant_id: tenantId,
-          sender_id: currentUser?.id || "system",
-          sender_name: "Automated Sales Reporter",
-          recipient_group: "admin",
-          channel,
-          subject,
-          content,
-          recipient_count: 1,
-          status,
-          created_at: db.fn.now(),
-        })
-        .catch((err) =>
-          console.error(
-            `EOD report ${dateStr}: failed to log ${channel} broadcast`,
-            err,
-          ),
-        );
-
-    const channelJobs: Promise<[string, any]>[] = [];
-
-    if (configuredChannels.includes("in_app")) {
-      if (previousLogs.in_app?.sent) {
-        channelJobs.push(Promise.resolve(["in_app", previousLogs.in_app]));
-      } else {
-        channelJobs.push(
-          (async (): Promise<[string, any]> => {
-            const title = `📊 EOD Daily Sales Report (${dateStr})`;
-            const message = `End of business hour summary: Total Revenue: ${formattedTotal} | Orders: ${report.completed_transactions} | Profit: ${formattedProfit}`;
-
-            const results = await Promise.allSettled(
-              adminUsers
-                .filter((a) => a.id)
-                .map((admin) =>
-                  createNotification({
-                    tenant_id: tenantId,
-                    user_id: admin.id,
-                    type: "report",
-                    title,
-                    message,
-                    reference_type: "daily_sales_report",
-                    reference_id: report.id,
-                  }),
-                ),
-            );
-            const sentCount = results.filter(
-              (r) => r.status === "fulfilled",
-            ).length;
-
-            return [
-              "in_app",
-              {
-                sent: sentCount > 0,
-                recipientCount: sentCount,
-                failedCount: results.length - sentCount,
-              },
-            ];
-          })(),
-        );
-      }
-    }
-
-    const emailEnabled =
-      configuredChannels.includes("email") &&
-      (settings?.notification_email ?? true);
-    if (emailEnabled) {
-      if (previousLogs.email?.sent) {
-        channelJobs.push(Promise.resolve(["email", previousLogs.email]));
-      } else if (!targetEmail) {
-        channelJobs.push(
-          Promise.resolve([
-            "email",
-            {
-              sent: false,
-              skipped: true,
-              reason: "No target email configured",
-            },
-          ]),
-        );
-      } else {
-        channelJobs.push(
-          (async (): Promise<[string, any]> => {
-            const subject = `📊 Daily Sales Report for ${dateStr} - ${formattedTotal}`;
-            const text = `Daily Sales Summary for ${dateStr}:\n- Total Sales: ${formattedTotal}\n- Completed Orders: ${report.completed_transactions}\n- Items Sold: ${report.total_items_sold}\n- Gross Profit: ${formattedProfit}`;
-            try {
-              await sendSingleEmail(targetEmail, subject, { text });
-              await logBroadcast("email", subject, text, "sent");
-              return ["email", { sent: true, targetEmail }];
-            } catch (err: any) {
-              console.error(
-                `EOD report ${dateStr}: email dispatch failed`,
-                err,
-              );
-              await logBroadcast("email", subject, text, "failed");
-              return [
-                "email",
-                { sent: false, targetEmail, error: err?.message },
-              ];
-            }
-          })(),
-        );
-      }
-    }
-
-    const smsEnabled =
-      configuredChannels.includes("sms") &&
-      (settings?.notification_sms ?? true);
-    if (smsEnabled) {
-      if (previousLogs.sms?.sent) {
-        channelJobs.push(Promise.resolve(["sms", previousLogs.sms]));
-      } else if (!targetPhone) {
-        channelJobs.push(
-          Promise.resolve([
-            "sms",
-            {
-              sent: false,
-              skipped: true,
-              reason: "No target phone configured",
-            },
-          ]),
-        );
-      } else {
-        channelJobs.push(
-          (async (): Promise<[string, any]> => {
-            const subject = "Daily Sales SMS";
-            const text = `[STORE EOD REPORT ${dateStr}] Sales: ${formattedTotal} | Orders: ${report.completed_transactions} | Profit: ${formattedProfit}.`;
-            try {
-              await sendSingleSms(targetPhone, text, "InvPro");
-              await logBroadcast("sms", subject, text, "sent");
-              return ["sms", { sent: true, targetPhone }];
-            } catch (err: any) {
-              console.error(`EOD report ${dateStr}: sms dispatch failed`, err);
-              await logBroadcast("sms", subject, text, "failed");
-              return ["sms", { sent: false, targetPhone, error: err?.message }];
-            }
-          })(),
-        );
-      }
-    }
-
-    const settled = await Promise.all(channelJobs);
-    const dispatchResults: Record<string, any> = {
-      sent_at: new Date().toISOString(),
-    };
-    for (const [name, result] of settled) dispatchResults[name] = result;
-
-    const allAttemptedSent = settled
-      .filter(([, r]) => !r.skipped)
-      .every(([, r]) => r.sent);
-
-    await db("daily_sales_reports")
-      .where({ id: report.id, tenant_id: tenantId })
-      .update({
-        status: allAttemptedSent ? "dispatched" : "partial",
-        dispatch_logs: JSON.stringify(dispatchResults),
-        updated_at: db.fn.now(),
-      });
-
-    const updatedReport = (await db("daily_sales_reports")
-      .where({ id: report.id, tenant_id: tenantId })
-      .first()) as DailySalesReport;
-
-    return Result.ok({
-      report: updatedReport,
-      dispatchSummary: dispatchResults,
-    });
-  } catch (error: any) {
-    console.error("Failed to send daily sales report:", error);
-    return Result.fail(error?.message || "Failed to send daily sales report");
+    return text ? JSON.parse(text) : fallback;
+  } catch {
+    return fallback;
   }
 }
 

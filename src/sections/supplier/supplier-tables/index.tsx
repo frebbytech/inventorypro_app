@@ -22,6 +22,7 @@ export default function SupplierTable({
     <div className="space-y-4 ">
       <DataTable
         tableName="suppliers"
+        exportList="suppliers"
         columns={columns}
         data={data}
         totalItems={totalData}

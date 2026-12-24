@@ -10,7 +10,9 @@ type AttemptKind =
   | "sign_in_address"
   | "code_sent"
   | "code_entered"
-  | "password_change";
+  | "password_change"
+  | "contact_form"
+  | "error_report";
 
 export interface Attempt {
   /** False when there were already too many. The refused attempt itself is not counted. */

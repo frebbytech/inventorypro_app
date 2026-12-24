@@ -31,32 +31,13 @@ import { DEFAULT_TENANT_ID } from "@/lib/tenant";
 // Configuration
 // ──────────────────────────────────────────────────────────────
 
-/**
- * How `sale_date` is stored in SQLite.
- *
- *  true  -> UTC instants ("2026-09-19 14:03:00" or "2026-09-19T14:03:00.000Z")
- *  false -> local wall-clock time, no offset
- *
- * This single flag decides both how range boundaries are serialised and how
- * rows are bucketed into hours/days/months. Get it wrong and every preset is
- * off by your UTC offset.
- */
-const SALE_DATES_ARE_UTC = true;
-
-/** strftime modifier used when bucketing, so buckets match the user's calendar. */
-const TZ_MOD = SALE_DATES_ARE_UTC ? ", 'localtime'" : "";
+/** Sales have UTC dates. This puts them in the hours and days of the shop's calendar. */
+const TZ_MOD = ", 'localtime'";
 
 const MAX_PAGE_SIZE = 100;
 const MAX_EXPORT_ROWS = 5000;
 /** SQLite's default SQLITE_MAX_VARIABLE_NUMBER is 999 on older builds. */
 const IN_CHUNK = 500;
-
-/** Serialise a JS Date to the text form SQLite's datetime() will compare against. */
-function dbBound(d: Date): string {
-  return SALE_DATES_ARE_UTC
-    ? d.toISOString().slice(0, 19).replace("T", " ")
-    : format(d, "yyyy-MM-dd HH:mm:ss");
-}
 
 // ──────────────────────────────────────────────────────────────
 // Types & Interfaces
@@ -511,14 +492,12 @@ async function buildEmployeeSalesSummary(
   const sortOrder = options.sortOrder === "asc" ? "asc" : "desc";
 
   const applyFilters = (query: any, isPrev = false) => {
-    const from = dbBound(isPrev ? prevStart : start);
-    const to = dbBound(isPrev ? prevEnd : end);
+    const period = isPrev
+      ? ([prevStart.toISOString(), prevEnd.toISOString()] as const)
+      : ([start.toISOString(), end.toISOString()] as const);
 
     query.where("tenant_id", tenantId);
-    query.whereRaw("datetime(sale_date) between datetime(?) and datetime(?)", [
-      from,
-      to,
-    ]);
+    query.whereBetween("sale_date", period);
 
     if (employeeId !== "all") query.where("user_id", employeeId);
     if (statusFilter !== "all") query.where("status", statusFilter);
@@ -540,17 +519,15 @@ async function buildEmployeeSalesSummary(
   const scoped = (isPrev = false) => applyFilters(db("v_sale_summary"), isPrev);
 
   const scopedItems = (isPrev = false) => {
-    const from = dbBound(isPrev ? prevStart : start);
-    const to = dbBound(isPrev ? prevEnd : end);
+    const period = isPrev
+      ? ([prevStart.toISOString(), prevEnd.toISOString()] as const)
+      : ([start.toISOString(), end.toISOString()] as const);
 
     const q = db("sale_items as si")
       .join("v_sale_summary as v", "si.sales_id", "v.sale_id")
       .where("v.tenant_id", tenantId)
       .andWhere("v.status", "completed")
-      .whereRaw("datetime(v.sale_date) between datetime(?) and datetime(?)", [
-        from,
-        to,
-      ]);
+      .whereBetween("v.sale_date", period);
 
     if (employeeId !== "all") q.where("v.user_id", employeeId);
     if (paymentFilter !== "all") q.where("v.payment_mode", paymentFilter);
@@ -618,7 +595,7 @@ async function buildEmployeeSalesSummary(
       .select("user_id")
       .select(
         db.raw(
-          `${AGG}, max(user_name) as user_name, max(datetime(sale_date)) as last_sale_date`,
+          `${AGG}, max(user_name) as user_name, max(sale_date) as last_sale_date`,
         ),
       )
       .groupBy("user_id"),

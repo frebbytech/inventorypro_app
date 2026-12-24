@@ -18,11 +18,14 @@ import {
 import { generateId } from "@/utils/generator";
 import {
   HttpStatusError,
+  getErrorStatus,
   sanitizeMobileServerError,
   sanitizeServerMessage,
   type MobileErrorCode,
 } from "./mobile-error";
 import { DEFAULT_DISCOUNT_LIMIT_PERCENT } from "@/lib/store-permissions";
+import { summarizeSales } from "@/lib/sales-report";
+import { recordError } from "@/lib/error-reports";
 
 export {
   HttpStatusError,
@@ -422,14 +425,6 @@ export function extractClientMutationId(
   return fromBody || null;
 }
 
-export function getErrorStatus(err: unknown): {
-  status: number;
-  message: string;
-  code: MobileErrorCode;
-} {
-  return sanitizeMobileServerError(err, { context: "mobile-api" });
-}
-
 export async function withMobileAuth(
   req: Request,
   handler: (ctx: {
@@ -474,6 +469,10 @@ export async function withMobileAuth(
     );
   } catch (err) {
     const { status, message, code } = getErrorStatus(err);
+    if (status >= 500) {
+      const place = `${req.method} ${new URL(req.url).pathname}`;
+      await recordError({ source: "server", place, error: err });
+    }
     return NextResponse.json({ error: message, code }, { status });
   }
 }
@@ -743,153 +742,8 @@ export async function buildSalesReportDto(
 ) {
   const store = await getTenantStoreProfile(tenantId, fallbackUser);
   const startIso = getDateRangeStartIso(dateRange, tzOffsetMinutes);
-  const startMs = startIso ? new Date(startIso).getTime() : null;
-
-  let salesQuery = db("sales").where("tenant_id", tenantId);
-  if (startIso && startMs !== null) {
-    // Use 1-day-earlier YYYY-MM-DD floor so SQLite "YYYY-MM-DD HH:MM:SS" strings
-    // (' ' < 'T') are never excluded by lexical >= comparisons, then filter exact UTC instants.
-    const floorDate = new Date(startMs - 24 * 60 * 60 * 1000)
-      .toISOString()
-      .slice(0, 10);
-    salesQuery = salesQuery.whereRaw("substr(COALESCE(date, created_at), 1, 10) >= ?", [
-      floorDate,
-    ]);
-  }
-  const rawSalesRows = await salesQuery.select("*");
-  const salesRows =
-    startMs !== null
-      ? rawSalesRows.filter((s: any) => {
-          const parsed = parseUtcTimestamp(s.date || s.created_at);
-          return parsed ? parsed.getTime() >= startMs : false;
-        })
-      : rawSalesRows;
-
-  const saleIds = salesRows.map((s: any) => s.id);
-  const itemRows =
-    saleIds.length > 0
-      ? await db("sale_items as si")
-          .leftJoin("products as p", "si.product_id", "p.id")
-          .where("si.tenant_id", tenantId)
-          .whereIn("si.sales_id", saleIds)
-          .select(
-            "si.sales_id",
-            "si.product_id",
-            "p.name as product_name",
-            "p.cost_price_pesewas",
-            "si.quantity",
-            "si.unit_price_pesewas",
-          )
-      : [];
-
-  let completedCount = 0;
-  let refundedCount = 0;
-  let grossRevenue = 0;
-  let refundedAmount = 0;
-  let totalDiscount = 0;
-  let totalTax = 0;
-
-  const paymentTotals = new Map<string, { count: number; amount: number }>();
-  const completedSaleIds = new Set<string>();
-
-  for (const s of salesRows) {
-    const details = parseSaleDetails(s.details);
-    const amount = Number(s.total_amount_pesewas ?? 0);
-    const isRefunded = s.status === "failed" || Boolean(details.refunded);
-
-    if (isRefunded) {
-      refundedCount += 1;
-      refundedAmount += amount;
-      continue;
-    }
-
-    if (s.status === "completed") {
-      completedCount += 1;
-      grossRevenue += amount;
-      totalDiscount += toPesewas(details.discountAmount);
-      totalTax += toPesewas(details.taxAmount);
-      completedSaleIds.add(String(s.id));
-
-      const mode = String(s.payment_mode || "cash");
-      const entry = paymentTotals.get(mode) || { count: 0, amount: 0 };
-      entry.count += 1;
-      entry.amount += amount;
-      paymentTotals.set(mode, entry);
-    }
-  }
-
-  let estimatedCost = 0;
-  let totalUnitsSold = 0;
-  const productAgg = new Map<
-    string,
-    { productId: string; productName: string; unitsSold: number; revenue: number }
-  >();
-
-  for (const item of itemRows) {
-    if (!completedSaleIds.has(String(item.sales_id))) continue;
-    const qty = Number(item.quantity ?? 0);
-    const up = Number(item.unit_price_pesewas ?? 0);
-    const cost = Number(item.cost_price_pesewas ?? 0);
-    const rev = qty * up;
-    totalUnitsSold += qty;
-    estimatedCost += qty * cost;
-
-    const pid = String(item.product_id);
-    const existing = productAgg.get(pid) || {
-      productId: pid,
-      productName: String(item.product_name || "Product"),
-      unitsSold: 0,
-      revenue: 0,
-    };
-    existing.unitsSold += qty;
-    existing.revenue += rev;
-    productAgg.set(pid, existing);
-  }
-
-  const grossProfit = grossRevenue - estimatedCost;
-  const profitMarginPercent =
-    grossRevenue > 0 ? (grossProfit / grossRevenue) * 100 : 0;
-  const averageOrderValue =
-    completedCount > 0 ? toCedis(grossRevenue) / completedCount : 0;
-
-  const modes: Array<"cash" | "momo" | "bank" | "cheque"> = [
-    "cash",
-    "momo",
-    "bank",
-    "cheque",
-  ];
-  const paymentBreakdown = modes.map((mode) => {
-    const entry = paymentTotals.get(mode) || { count: 0, amount: 0 };
-    return {
-      paymentMode: mode,
-      count: entry.count,
-      amount: toCedis(entry.amount),
-      sharePercent: grossRevenue > 0 ? (entry.amount / grossRevenue) * 100 : 0,
-    };
-  });
-
-  const topProducts = Array.from(productAgg.values())
-    .sort((a, b) => b.revenue - a.revenue)
-    .slice(0, 10)
-    .map((product) => ({ ...product, revenue: toCedis(product.revenue) }));
-
-  return {
-    dateRange,
-    currency: store.currency,
-    completedCount,
-    refundedCount,
-    grossRevenue: toCedis(grossRevenue),
-    refundedAmount: toCedis(refundedAmount),
-    totalDiscount: toCedis(totalDiscount),
-    totalTax: toCedis(totalTax),
-    estimatedCost: toCedis(estimatedCost),
-    grossProfit: toCedis(grossProfit),
-    profitMarginPercent,
-    averageOrderValue,
-    totalUnitsSold,
-    paymentBreakdown,
-    topProducts,
-  };
+  const { totals } = await summarizeSales(tenantId, { from: startIso ?? undefined });
+  return { dateRange, currency: store.currency, ...totals };
 }
 
 export async function buildDailyReportDto(
@@ -907,171 +761,36 @@ export async function buildDailyReportDto(
           .toISOString()
           .slice(0, 10);
   const bounds = getLocalDayBoundsUtc(tzOffsetMinutes, dateStr);
-  const startMs = bounds.start.getTime();
-  const endMs = bounds.end.getTime();
 
-  const store = await getTenantStoreProfile(tenantId, fallbackUser);
-
-  const rawSalesRows = await db("sales as s")
-    .leftJoin("users as u", "s.user_id", "u.id")
-    .where("s.tenant_id", tenantId)
-    .whereRaw("substr(COALESCE(s.date, s.created_at), 1, 10) BETWEEN ? AND ?", [
-      bounds.floorDateStr,
-      bounds.ceilDateStr,
-    ])
-    .select(
-      "s.*",
-      "u.username as cashier_username",
-      "u.firstname as cashier_firstname",
-      "u.lastname as cashier_lastname",
-    );
-
-  const salesRows = rawSalesRows.filter((s: any) => {
-    const parsed = parseUtcTimestamp(s.date || s.created_at);
-    if (!parsed) return false;
-    const ms = parsed.getTime();
-    return ms >= startMs && ms <= endMs;
-  });
-
-  const saleIds = salesRows.map((s: any) => s.id);
-  const itemRows =
-    saleIds.length > 0
-      ? await db("sale_items as si")
-          .leftJoin("products as p", "si.product_id", "p.id")
-          .where("si.tenant_id", tenantId)
-          .whereIn("si.sales_id", saleIds)
-          .select(
-            "si.sales_id",
-            "si.product_id",
-            "p.name as product_name",
-            "p.cost_price_pesewas",
-            "si.quantity",
-            "si.unit_price_pesewas",
-          )
-      : [];
-
-  let completedCount = 0;
-  let refundedCount = 0;
-  let grossRevenue = 0;
-  let refundedAmount = 0;
-  let totalDiscount = 0;
-  let totalTax = 0;
-
-  const completedIds = new Set<string>();
-  const paymentTotals = new Map<string, { count: number; amount: number }>();
-  const cashierAgg = new Map<
-    string,
-    { userId: string; cashierName: string; salesCount: number; revenue: number }
-  >();
-
-  for (const s of salesRows) {
-    const details = parseSaleDetails(s.details);
-    const amount = Number(s.total_amount_pesewas ?? 0);
-    const isRefunded = s.status === "failed" || Boolean(details.refunded);
-
-    if (isRefunded) {
-      refundedCount += 1;
-      refundedAmount += amount;
-      continue;
-    }
-
-    if (s.status === "completed") {
-      completedCount += 1;
-      grossRevenue += amount;
-      totalDiscount += toPesewas(details.discountAmount);
-      totalTax += toPesewas(details.taxAmount);
-      completedIds.add(String(s.id));
-
-      const mode = String(s.payment_mode || "cash");
-      const entry = paymentTotals.get(mode) || { count: 0, amount: 0 };
-      entry.count += 1;
-      entry.amount += amount;
-      paymentTotals.set(mode, entry);
-
-      const uid = String(s.user_id || "");
-      const fullName =
-        `${s.cashier_firstname || ""} ${s.cashier_lastname || ""}`.trim() ||
-        String(s.cashier_username || "Staff");
-      const cEntry = cashierAgg.get(uid) || {
-        userId: uid,
-        cashierName: fullName,
-        salesCount: 0,
-        revenue: 0,
-      };
-      cEntry.salesCount += 1;
-      cEntry.revenue += amount;
-      cashierAgg.set(uid, cEntry);
-    }
-  }
-
-  let estimatedCost = 0;
-  let totalUnitsSold = 0;
-  const productAgg = new Map<
-    string,
-    { productId: string; productName: string; unitsSold: number; revenue: number }
-  >();
-
-  for (const item of itemRows) {
-    if (!completedIds.has(String(item.sales_id))) continue;
-    const qty = Number(item.quantity ?? 0);
-    const up = Number(item.unit_price_pesewas ?? 0);
-    const cost = Number(item.cost_price_pesewas ?? 0);
-    totalUnitsSold += qty;
-    estimatedCost += qty * cost;
-
-    const pid = String(item.product_id);
-    const pEntry = productAgg.get(pid) || {
-      productId: pid,
-      productName: String(item.product_name || "Product"),
-      unitsSold: 0,
-      revenue: 0,
-    };
-    pEntry.unitsSold += qty;
-    pEntry.revenue += qty * up;
-    productAgg.set(pid, pEntry);
-  }
-
-  const grossProfit = grossRevenue - estimatedCost;
-  const modes: Array<"cash" | "momo" | "bank" | "cheque"> = [
-    "cash",
-    "momo",
-    "bank",
-    "cheque",
-  ];
+  const [store, { totals, totalTransactions, cashiers }] = await Promise.all([
+    getTenantStoreProfile(tenantId, fallbackUser),
+    summarizeSales(tenantId, {
+      from: bounds.start.toISOString(),
+      to: bounds.end.toISOString(),
+    }),
+  ]);
+  const users = await db("users")
+    .where("tenant_id", tenantId)
+    .whereIn("id", cashiers.map((cashier) => cashier.userId))
+    .select("id", "username", "firstname", "lastname");
+  const names = new Map<string, string>(
+    users.map((user) => [
+      String(user.id),
+      `${user.firstname || ""} ${user.lastname || ""}`.trim() || String(user.username || "Staff"),
+    ]),
+  );
 
   return {
     date: dateStr,
     currency: store.currency,
     storeName: store.storeName,
-    totalTransactions: salesRows.length,
-    completedCount,
-    refundedCount,
-    grossRevenue: toCedis(grossRevenue),
-    refundedAmount: toCedis(refundedAmount),
-    totalDiscount: toCedis(totalDiscount),
-    totalTax: toCedis(totalTax),
-    estimatedCost: toCedis(estimatedCost),
-    grossProfit: toCedis(grossProfit),
-    profitMarginPercent:
-      grossRevenue > 0 ? (grossProfit / grossRevenue) * 100 : 0,
-    averageOrderValue:
-      completedCount > 0 ? toCedis(grossRevenue) / completedCount : 0,
-    totalUnitsSold,
-    paymentBreakdown: modes.map((mode) => {
-      const e = paymentTotals.get(mode) || { count: 0, amount: 0 };
-      return {
-        paymentMode: mode,
-        count: e.count,
-        amount: toCedis(e.amount),
-        sharePercent: grossRevenue > 0 ? (e.amount / grossRevenue) * 100 : 0,
-      };
-    }),
-    topProducts: Array.from(productAgg.values())
-      .sort((a, b) => b.revenue - a.revenue)
-      .slice(0, 10)
-    .map((product) => ({ ...product, revenue: toCedis(product.revenue) })),
-    cashierBreakdown: Array.from(cashierAgg.values())
-      .sort((a, b) => b.revenue - a.revenue)
-      .map((cashier) => ({ ...cashier, revenue: toCedis(cashier.revenue) })),
+    totalTransactions,
+    ...totals,
+    cashierBreakdown: cashiers.map((cashier) => ({
+      userId: cashier.userId,
+      cashierName: names.get(cashier.userId) ?? "Staff",
+      salesCount: cashier.salesCount,
+      revenue: cashier.revenue,
+    })),
   };
 }

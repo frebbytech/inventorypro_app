@@ -10,8 +10,8 @@ import { Suspense } from "react";
 import ResponsivePanelWrapper from "@/components/sales/ResponsivePanelWrapper";
 import SalesSkeleton from "@/components/custom/skeleton/SalesSkeleton";
 import { getCategories } from "@/actions/product-category";
-import { getAllProducts } from "@/constants/mock-api";
-import { ProductCatalogView } from "@/types/globals";
+import { getCurrentUser } from "@/actions/_actions";
+import { loadList } from "@/lib/lists";
 // import { MobilePOSView } from "@/components/sales/MobilePOSView";
 import ProductTable from "@/sections/sales/product-tables";
 
@@ -25,30 +25,10 @@ export default async function Page({ searchParams }: PageProps) {
   const resolvedSearchParams = await searchParams;
   searchParamsCache.parse(resolvedSearchParams);
 
-  // Showcasing the use of search params cache in nested RSCs
-  const page = searchParamsCache.get("page");
-  const search = searchParamsCache.get("q");
-  const pageLimit = searchParamsCache.get("limit");
-  const categories = searchParamsCache.get("categories");
-  const stock = searchParamsCache.get("stock");
-  // const view = searchParamsCache.get("view");
-
-  const filters = {
-    page,
-    limit: pageLimit,
-    ...(search && { search }),
-    ...(categories && { categories: categories }),
-    ...(stock && stock !== "all" && { filters: { stock } }),
-  };
-
-  const [productCategories, details] = await Promise.all([
+  const [productCategories, products] = await Promise.all([
     getCategories(),
-    getAllProducts(),
+    getCurrentUser().then((user) => loadList("products", user, searchParamsCache.all())),
   ]);
-
-  const products = await details.getPaginated(filters);
-  const totalProducts = products.total_records;
-  const filteredProducts: ProductCatalogView[] = products.records || [];
 
   const categoriesLabels = productCategories.data?.map((category) => {
     return {
@@ -68,8 +48,8 @@ export default async function Page({ searchParams }: PageProps) {
               <ResponsivePanelWrapper
                 productListing={
                   <ProductTable
-                    data={filteredProducts}
-                    totalData={totalProducts}
+                    data={products.records}
+                    totalData={products.total_records}
                     categoryList={categoriesLabels || []}
                   />
                 }
@@ -77,8 +57,8 @@ export default async function Page({ searchParams }: PageProps) {
               />
             </div>
             {/* <MobilePOSView
-              data={filteredProducts}
-              totalData={totalProducts}
+              data={products.records}
+              totalData={products.total_records}
               categoryList={categoriesLabels || []}
             /> */}
           </>

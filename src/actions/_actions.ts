@@ -333,45 +333,6 @@ export async function extendSession(): Promise<
 // Read functions (strictly tenant-scoped)
 // ──────────────────────────────────────────────────────────────
 
-export async function getUsers(): Promise<Result<User[]>> {
-  const isAdmin = await checkRole("admin");
-  if (!isAdmin) {
-    return Result.fail("Not authorized");
-  }
-
-  const currentUser = await getCurrentUser();
-  if (!currentUser?.tenant_id) {
-    return Result.fail("Unauthorized");
-  }
-
-  try {
-    const users: User[] = await db("users")
-      .select(
-        "id",
-        "tenant_id",
-        "firstname",
-        "lastname",
-        "username",
-        db.raw("firstname || ' ' || lastname as fullname"),
-        "phonenumber",
-        "email",
-        "role",
-        "failed_login_attempts",
-        "locked_until",
-        "created_at",
-        "updated_at",
-      )
-      .where("tenant_id", currentUser.tenant_id)
-      .whereNot("id", currentUser.id)
-      .orderBy("created_at", "desc");
-
-    return Result.ok(users);
-  } catch (error: any) {
-    console.error("Failed to fetch users:", error);
-    return Result.fail(error?.message || "Failed to fetch users");
-  }
-}
-
 export async function unlockUser(
   id: string,
 ): Promise<Result<{ success: true }>> {

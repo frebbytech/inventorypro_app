@@ -2591,6 +2591,40 @@ export function getOutboxCounts(
   };
 }
 
+export interface WaitingUploads {
+  waiting: number;
+  /** How long the oldest one waits. */
+  waitingMinutes: number;
+}
+
+/** The store's changes on this phone that were not uploaded yet, whoever made them. */
+export function getWaitingUploads(
+  db: ExpoSqliteDrizzleDb,
+  tenantId: string,
+): WaitingUploads {
+  const rows = db
+    .select({ createdAt: syncOutbox.createdAt })
+    .from(syncOutbox)
+    .where(
+      and(
+        eq(syncOutbox.tenantId, tenantId),
+        inArray(syncOutbox.status, ["pending", "processing"]),
+      ),
+    )
+    .all();
+  const times = rows
+    // SQLite writes "2026-01-31 08:00:00" for a UTC time.
+    .map(({ createdAt }) =>
+      Date.parse(createdAt.includes("T") ? createdAt : `${createdAt.replace(" ", "T")}Z`),
+    )
+    .filter(Number.isFinite);
+  const oldest = times.length > 0 ? Math.min(...times) : Date.now();
+  return {
+    waiting: rows.length,
+    waitingMinutes: Math.max(0, Math.floor((Date.now() - oldest) / 60_000)),
+  };
+}
+
 export function markOutboxItemState(
   db: ExpoSqliteDrizzleDb,
   id: string,

@@ -18,6 +18,8 @@ export type RealtimeSyncStatus =
   | "reconnecting"
   | "offline";
 
+const REFRESH_EVERY_MS = 3_000;
+
 interface RealtimeSyncContextValue {
   status: RealtimeSyncStatus;
   lastCursor: number;
@@ -53,22 +55,24 @@ export function RealtimeSyncProvider({
   const esRef = useRef<EventSource | null>(null);
   const reconnectTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const refreshTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const lastRefreshRef = useRef<number>(0);
+  const isStaleRef = useRef<boolean>(false);
 
-  const scheduleRefresh = useCallback(
-    (entityType?: string) => {
-      if (refreshTimerRef.current) {
-        clearTimeout(refreshTimerRef.current);
-      }
-      refreshTimerRef.current = setTimeout(() => {
-        void queryClient.invalidateQueries();
-        if (entityType === "settings") {
-          void queryClient.invalidateQueries({ queryKey: ["settings"] });
-        }
-        router.refresh();
-      }, 160);
-    },
-    [queryClient, router],
-  );
+  /** Load the page again, but not for every single sale of a busy shop. */
+  const scheduleRefresh = useCallback(() => {
+    if (document.visibilityState === "hidden") {
+      isStaleRef.current = true;
+      return;
+    }
+    if (refreshTimerRef.current) return;
+    const wait = Math.max(160, lastRefreshRef.current + REFRESH_EVERY_MS - Date.now());
+    refreshTimerRef.current = setTimeout(() => {
+      refreshTimerRef.current = null;
+      lastRefreshRef.current = Date.now();
+      void queryClient.invalidateQueries();
+      router.refresh();
+    }, wait);
+  }, [queryClient, router]);
 
   const connect = useCallback(() => {
     if (typeof window === "undefined") return;
@@ -118,7 +122,7 @@ export function RealtimeSyncProvider({
           setLastCursor(cursorRef.current);
         }
         setLastSyncedAt(new Date().toISOString());
-        scheduleRefresh(data.entityType);
+        scheduleRefresh();
       } catch {
         scheduleRefresh();
       }
@@ -162,7 +166,12 @@ export function RealtimeSyncProvider({
       setStatus("offline");
     };
     const onVisibility = () => {
-      if (document.visibilityState === "visible" && !esRef.current) {
+      if (document.visibilityState !== "visible") return;
+      if (isStaleRef.current) {
+        isStaleRef.current = false;
+        scheduleRefresh();
+      }
+      if (!esRef.current) {
         retryAttemptRef.current = 0;
         connect();
       }
@@ -181,7 +190,10 @@ export function RealtimeSyncProvider({
         esRef.current = null;
       }
       if (reconnectTimerRef.current) clearTimeout(reconnectTimerRef.current);
-      if (refreshTimerRef.current) clearTimeout(refreshTimerRef.current);
+      if (refreshTimerRef.current) {
+        clearTimeout(refreshTimerRef.current);
+        refreshTimerRef.current = null;
+      }
     };
   }, [connect, scheduleRefresh]);
 

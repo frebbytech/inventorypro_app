@@ -93,13 +93,11 @@ export default async function ViewCustomer({
   }
 
   const customer = customerResult.data;
-  const sales = salesResult.success ? (salesResult.data ?? []) : [];
+  const history = salesResult.success ? salesResult.data : undefined;
+  const sales = history?.sales ?? [];
 
-  const totalOrders = sales.length;
-  const totalSpent = sales.reduce(
-    (sum, sale) => sum + (Number(sale.total_amount) || 0),
-    0,
-  );
+  const totalOrders = history?.count ?? 0;
+  const totalSpent = history?.revenue ?? 0;
   const averageOrderValue = totalOrders > 0 ? totalSpent / totalOrders : 0;
   // Assumes `sales` is sorted most-recent-first, as the original page did.
   const lastPurchaseDate = sales[0]?.sale_date ?? null;

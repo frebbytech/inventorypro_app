@@ -1926,3 +1926,5 @@ const styles = StyleSheet.create({
     marginTop: 18,
   },
 });
+
+export { ErrorBoundary } from "@/components/ErrorBoundary";

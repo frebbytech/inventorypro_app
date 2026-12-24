@@ -7,7 +7,7 @@ import { columns } from "./columns";
 import { AuditLogView } from "@/types/globals";
 import { Button } from "@/components/ui/button";
 import { useRouter } from "next/navigation";
-import { LOG_CATEGORIES } from "@/constants/mock-api";
+import { LOG_CATEGORIES } from "@/constants/log-categories";
 import { DataTableFilterBox } from "@/components/ui/table/data-table-filter-box";
 import { DataTableResetFilter } from "@/components/ui/table/data-table-reset-filter";
 
@@ -66,6 +66,7 @@ export default function LogTable({
           </div>
         }
         tableName="logs"
+        exportList="logs"
         columns={columns}
         data={data}
         totalItems={totalData}

@@ -1,41 +1,50 @@
 "use server";
 
 import { z } from "zod";
+import { getClientAddress } from "@/lib/client-address";
+import { emailOperators } from "@/lib/operators";
+import { registerAttempt } from "@/lib/rate-limit";
 import { Result } from "@/types/globals";
 
 const contactSchema = z.object({
-  name: z.string().min(2, "Name is required"),
-  email: z.string().email("Invalid email address"),
-  phone: z.string().optional(),
-  subject: z.string().min(3, "Subject is required"),
-  message: z.string().min(10, "Message must be at least 10 characters"),
+  name: z.string().trim().min(2, "Name is required").max(100),
+  email: z.string().trim().email("Invalid email address").max(200),
+  phone: z.string().trim().max(40).optional(),
+  subject: z.string().trim().min(3, "Subject is required").max(150),
+  message: z.string().trim().min(10, "Message must be at least 10 characters").max(5000),
 });
 
-type ContactFormValues = z.infer<typeof contactSchema>;
+const MESSAGES_PER_VISITOR = 3;
+const MESSAGES_IN_ALL = 30;
 
-/**
- * Send a contact message (email or store in DB).
- * For now, we'll log and return success.
- * In production, integrate with Resend, Nodemailer, or your preferred service.
- */
+/** Email a message from the public contact page to the people who run Inventory Pro. */
 export async function sendContactMessage(
-  data: ContactFormValues
+  data: z.input<typeof contactSchema>,
 ): Promise<Result<{ success: true }>> {
   try {
-    // Validate
-    const validated = contactSchema.parse(data);
+    const parsed = contactSchema.safeParse(data);
+    if (!parsed.success) return Result.fail(parsed.error.issues[0].message);
+    const { name, email, phone, subject, message } = parsed.data;
 
-    // TODO: Replace with actual email sending logic
-    // Example using Resend:
-    // await resend.emails.send({ ... });
-    // console.log("Contact form submission:", validated);
+    const address = await getClientAddress();
+    const limits = [registerAttempt("contact_form", "everyone", MESSAGES_IN_ALL)];
+    if (address) limits.push(registerAttempt("contact_form", address, MESSAGES_PER_VISITOR));
+    if ((await Promise.all(limits)).some((limit) => !limit.allowed)) {
+      return Result.fail("Too many messages. Please try again in 15 minutes.");
+    }
 
-    // Simulate delay
-    await new Promise((resolve) => setTimeout(resolve, 1000));
-
+    const isSent = await emailOperators({
+      replyTo: email,
+      subject: `[Contact form] ${subject}`,
+      text: `From: ${name}\nEmail: ${email}\nPhone: ${phone || "not given"}\n\n${message}`,
+    });
+    if (!isSent) {
+      console.error("[contact] No mail account or no Super Admin to send a message to.");
+      return Result.fail("Messages cannot be sent right now. Please call or email us instead.");
+    }
     return Result.ok({ success: true });
-  } catch (error: any) {
-    console.error("Contact form error:", error);
-    return Result.fail(error?.message || "Failed to send message");
+  } catch (error) {
+    console.error("[contact] Could not take a message:", error);
+    return Result.fail("Your message could not be sent. Please try again.");
   }
 }

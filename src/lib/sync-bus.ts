@@ -32,38 +32,90 @@ export interface SyncEventRecord {
   created_at: string;
 }
 
+/** How often a server looks for changes that another server saved. */
+const POLL_MS = 3_000;
+
+interface SyncBus {
+  emitter: EventEmitter;
+  timer: ReturnType<typeof setInterval> | null;
+  /** The newest event of any store that this server knows of. */
+  cursor: number | null;
+  isPolling: boolean;
+}
+
 const globalForSyncBus = globalThis as typeof globalThis & {
-  __inventoryProSyncBus?: EventEmitter;
+  __inventoryProSyncBus?: SyncBus;
 };
 
-const syncEmitter: EventEmitter =
-  globalForSyncBus.__inventoryProSyncBus ||
-  (() => {
-    const emitter = new EventEmitter();
-    emitter.setMaxListeners(500);
-    return emitter;
-  })();
+const bus: SyncBus = (globalForSyncBus.__inventoryProSyncBus ??= {
+  emitter: new EventEmitter().setMaxListeners(0),
+  timer: null,
+  cursor: null,
+  isPolling: false,
+});
 
-if (!globalForSyncBus.__inventoryProSyncBus) {
-  globalForSyncBus.__inventoryProSyncBus = syncEmitter;
-}
-
-function channelForTenant(tenantId: string): string {
-  return `tenant:${tenantId}`;
-}
-
+/** Tell the screens on this server at once. Those on other servers hear of it from their poll. */
 export function publishSyncEvent(event: SyncEventRecord): void {
-  syncEmitter.emit(channelForTenant(event.tenant_id), event);
+  bus.emitter.emit(event.tenant_id);
 }
 
-export function subscribeTenantSync(
-  tenantId: string,
-  listener: (event: SyncEventRecord) => void,
-): () => void {
-  const channel = channelForTenant(tenantId);
-  syncEmitter.on(channel, listener);
+/**
+ * Tell the listeners of every store that has new events. All open screens share this one query,
+ * and it reads only new rows, because the cursor counts up over all stores.
+ */
+export async function pollSyncEvents(): Promise<void> {
+  if (bus.isPolling) return;
+  bus.isPolling = true;
+  try {
+    if (bus.cursor === null) {
+      const newest = await db("sync_events").max({ cursor: "cursor" }).first();
+      bus.cursor = Number(newest?.cursor) || 0;
+      // Something may have been saved between subscribing and this first look.
+      for (const tenantId of bus.emitter.eventNames()) bus.emitter.emit(tenantId);
+      return;
+    }
+    const changed: { tenant_id: string; cursor: number }[] = await db("sync_events")
+      .where("cursor", ">", bus.cursor)
+      .groupBy("tenant_id")
+      .select("tenant_id")
+      .max({ cursor: "cursor" });
+    for (const { tenant_id: tenantId, cursor } of changed) {
+      bus.cursor = Math.max(bus.cursor, cursor);
+      bus.emitter.emit(tenantId);
+    }
+  } catch (error) {
+    console.error("[sync] Could not look for new events:", error);
+  } finally {
+    bus.isPolling = false;
+  }
+}
+
+let nextMaintenanceMs = 0;
+
+/** An open screen keeps this server awake, which makes it the most reliable clock there is. */
+function runMaintenanceNowAndThen(): void {
+  if (Date.now() < nextMaintenanceMs || process.env.VITEST) return;
+  nextMaintenanceMs = Date.now() + 60_000;
+  // Loaded here, because the jobs themselves announce changes through this file.
+  import("@/lib/maintenance")
+    .then(({ runMaintenance }) => runMaintenance())
+    .catch((error) => console.error("[maintenance] Could not run:", error));
+}
+
+/** Call the listener when a store has new events, whichever server saved them. */
+export function subscribeTenantSync(tenantId: string, listener: () => void): () => void {
+  bus.emitter.on(tenantId, listener);
+  bus.timer ??= setInterval(() => {
+    void pollSyncEvents();
+    runMaintenanceNowAndThen();
+  }, POLL_MS);
   return () => {
-    syncEmitter.off(channel, listener);
+    bus.emitter.off(tenantId, listener);
+    if (bus.emitter.eventNames().length === 0 && bus.timer) {
+      clearInterval(bus.timer);
+      bus.timer = null;
+      bus.cursor = null;
+    }
   };
 }
 
@@ -166,12 +218,13 @@ export async function readSyncEventsSince(
   oldestAvailableCursor: number;
 }> {
 
-  const bounds = await db("sync_events")
-    .where("tenant_id", tenantId)
-    .select(
-      db.raw("COALESCE(MIN(cursor), 0) as minCursor"),
-      db.raw("COALESCE(MAX(cursor), 0) as maxCursor"),
-    )
+  // One query for each end: asked together, the database reads every event of the store.
+  const ofStore = () => db("sync_events").where("tenant_id", tenantId);
+  const bounds = await db
+    .select({
+      minCursor: ofStore().min("cursor"),
+      maxCursor: ofStore().max("cursor"),
+    })
     .first();
 
   const rows = await db("sync_events")

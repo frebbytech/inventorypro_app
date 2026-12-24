@@ -78,3 +78,5 @@ export default function TabLayout() {
     </Tabs>
   );
 }
+
+export { ErrorBoundary } from "@/components/ErrorBoundary";

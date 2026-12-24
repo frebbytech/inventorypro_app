@@ -21,8 +21,10 @@ import {
   configureForegroundNotifications,
   resolveNotificationNavigationTarget,
 } from "@/utils/pushNotifications";
+import { reportUnhandledErrors } from "@/utils/reportError";
 
 configureForegroundNotifications();
+reportUnhandledErrors();
 
 SplashScreen.preventAutoHideAsync().catch(() => {});
 
@@ -291,3 +293,5 @@ export default function RootLayout() {
     </SafeAreaProvider>
   );
 }
+
+export { ErrorBoundary } from "@/components/ErrorBoundary";

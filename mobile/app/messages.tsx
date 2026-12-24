@@ -946,3 +946,5 @@ const styles = StyleSheet.create({
     paddingVertical: 10,
   },
 });
+
+export { ErrorBoundary } from "@/components/ErrorBoundary";

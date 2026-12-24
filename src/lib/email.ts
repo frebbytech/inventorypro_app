@@ -1,4 +1,5 @@
 import "server-only";
+import { createHash } from "node:crypto";
 import nodemailer, { Transporter } from "nodemailer";
 import {
   assertPublicSmtpServer,
@@ -34,27 +35,14 @@ export interface EmailResult {
   success: boolean;
   messageId?: string;
   error?: string;
+  /** Sending it again cannot help. */
+  isFinal?: boolean;
   raw?: any;
 }
 
-export interface BulkEmailRecipientResult {
-  to: string;
-  success: boolean;
-  messageId?: string;
-  error?: string;
-}
-
-export interface BulkEmailResult {
-  /** true only if every recipient succeeded — check `results` for partial outcomes */
-  success: boolean;
-  sentCount: number;
-  failedCount: number;
-  results: BulkEmailRecipientResult[];
-}
-
-// ── Transporter cache (per server instance) ──
-let cachedTransporter: Transporter | null = null;
-let cachedFingerprint: string | null = null;
+// ── Connections (per server instance) ──
+const MAX_CONNECTIONS = 20;
+const connections = new Map<string, { settings: string; transporter: Transporter }>();
 
 async function getTransporter(tenantId?: string): Promise<Transporter> {
   const creds = await getDecryptedApiCredentials(tenantId);
@@ -62,26 +50,39 @@ async function getTransporter(tenantId?: string): Promise<Transporter> {
     throw new Error("SMTP credentials not configured");
   }
 
-  assertPublicSmtpServer(creds.smtp.host, creds.smtp.port);
+  const { host, port, secure, user, pass } = creds.smtp;
+  assertPublicSmtpServer(host, port);
 
-  // Invalidate cache if credentials changed
-  const fingerprint = `${tenantId || "current"}:${creds.smtp.host}:${creds.smtp.port}:${creds.smtp.user}:${creds.smtp.secure}`;
-  if (cachedTransporter && cachedFingerprint === fingerprint) {
-    return cachedTransporter;
-  }
+  // With the password, so that a new password is used at once and the old one no longer.
+  const settings = createHash("sha256")
+    .update(JSON.stringify([host, port, secure, user, pass]))
+    .digest("hex");
+  const key = tenantId || user;
+  const existing = connections.get(key);
+  if (existing?.settings === settings) return existing.transporter;
+  existing?.transporter.close();
+  connections.delete(key);
 
-  cachedTransporter = nodemailer.createTransport({
-    host: creds.smtp.host,
-    port: creds.smtp.port,
-    secure: creds.smtp.secure,
-    auth: { user: creds.smtp.user, pass: creds.smtp.pass },
+  const transporter = nodemailer.createTransport({
+    host,
+    port,
+    secure,
+    auth: { user, pass },
     // Sensible defaults for Gmail
     pool: true,
     maxConnections: 3,
     maxMessages: 100,
+    connectionTimeout: 10_000,
+    greetingTimeout: 10_000,
+    socketTimeout: 30_000,
   });
-  cachedFingerprint = fingerprint;
-  return cachedTransporter;
+  connections.set(key, { settings, transporter });
+  const [oldestKey, oldest] = connections.entries().next().value!;
+  if (connections.size > MAX_CONNECTIONS) {
+    oldest.transporter.close();
+    connections.delete(oldestKey);
+  }
+  return transporter;
 }
 
 // ── Core sender ──
@@ -89,7 +90,7 @@ export async function sendEmail(payload: EmailPayload): Promise<EmailResult> {
   try {
     const creds = await getDecryptedApiCredentials(payload.tenantId);
     if (!creds?.smtp?.user || !creds?.smtp?.pass) {
-      return { success: false, error: "SMTP credentials not configured" };
+      return { success: false, isFinal: true, error: "SMTP credentials not configured" };
     }
 
     if (!payload.text && !payload.html) {
@@ -118,90 +119,10 @@ export async function sendEmail(payload: EmailPayload): Promise<EmailResult> {
     return { success: true, messageId: info.messageId, raw: info };
   } catch (error: any) {
     console.error("sendEmail error:", error);
-    return { success: false, error: error?.message || "Failed to send email" };
+    // 5xx for the address itself: the mailbox does not exist or refuses the mail.
+    const isFinal = error?.code === "EENVELOPE" && Number(error?.responseCode) >= 500;
+    return { success: false, isFinal, error: error?.message || "Failed to send email" };
   }
-}
-
-// ── Convenience wrappers ──
-
-/**
- * Send a one-off email to a single recipient.
- */
-export async function sendSingleEmail(
-  to: string,
-  subject: string,
-  body: { text?: string; html?: string },
-  tenantId?: string,
-): Promise<EmailResult> {
-  return sendEmail({ to, subject, ...body, tenantId });
-}
-
-export async function sendEmailWithAttachment(
-  to: string,
-  subject: string,
-  body: { text?: string; html?: string },
-  attachments: EmailAttachment[],
-  tenantId?: string,
-): Promise<EmailResult> {
-  return sendEmail({ to, subject, ...body, attachments, tenantId });
-}
-
-const DEFAULT_BULK_CONCURRENCY = 10;
-
-export async function sendBulkEmail(
-  recipients: string[],
-  subject: string,
-  body: { text?: string; html?: string },
-  opts?: {
-    concurrency?: number;
-    fromName?: string;
-    fromEmail?: string;
-    tenantId?: string;
-  },
-): Promise<BulkEmailResult> {
-  const concurrency = opts?.concurrency ?? DEFAULT_BULK_CONCURRENCY;
-  const uniqueRecipients = Array.from(
-    new Set(recipients.map((r) => r.trim()).filter(Boolean)),
-  );
-
-  if (uniqueRecipients.length === 0) {
-    return { success: false, sentCount: 0, failedCount: 0, results: [] };
-  }
-
-  const results: BulkEmailRecipientResult[] = [];
-
-  for (let i = 0; i < uniqueRecipients.length; i += concurrency) {
-    const chunk = uniqueRecipients.slice(i, i + concurrency);
-    const chunkResults = await Promise.all(
-      chunk.map(async (to): Promise<BulkEmailRecipientResult> => {
-        const res = await sendEmail({
-          to,
-          subject,
-          ...body,
-          fromName: opts?.fromName,
-          fromEmail: opts?.fromEmail,
-          tenantId: opts?.tenantId,
-        });
-        return {
-          to,
-          success: res.success,
-          messageId: res.messageId,
-          error: res.error,
-        };
-      }),
-    );
-    results.push(...chunkResults);
-  }
-
-  const sentCount = results.filter((r) => r.success).length;
-  const failedCount = results.length - sentCount;
-
-  return {
-    success: failedCount === 0,
-    sentCount,
-    failedCount,
-    results,
-  };
 }
 
 /**
