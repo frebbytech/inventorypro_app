@@ -19,6 +19,8 @@ export interface SmsResult {
   success: boolean;
   messageId?: string;
   error?: string;
+  /** Sending it again cannot help. */
+  isFinal?: boolean;
   raw?: any;
 }
 
@@ -27,7 +29,7 @@ export async function sendSms(payload: SmsPayload): Promise<SmsResult> {
   try {
     const creds = await getDecryptedApiCredentials(payload.tenantId);
     if (!creds?.arkessel?.apiKey) {
-      return { success: false, error: "Arkessel API key not configured" };
+      return { success: false, isFinal: true, error: "Arkessel API key not configured" };
     }
 
     const recipients = Array.isArray(payload.to) ? payload.to : [payload.to];
@@ -50,6 +52,7 @@ export async function sendSms(payload: SmsPayload): Promise<SmsResult> {
         message: payload.message,
         recipients,
       }),
+      signal: AbortSignal.timeout(20_000),
     });
 
     const text = await response.text();
@@ -63,6 +66,7 @@ export async function sendSms(payload: SmsPayload): Promise<SmsResult> {
     if (!response.ok) {
       return {
         success: false,
+        isFinal: response.status === 400 || response.status === 422,
         error: `SMS provider error (${response.status}): ${text}`,
         raw: data,
       };
@@ -72,6 +76,7 @@ export async function sendSms(payload: SmsPayload): Promise<SmsResult> {
     if (data?.status && data.status !== "success") {
       return {
         success: false,
+        isFinal: true,
         error: data?.message || "SMS provider rejected the request",
         raw: data,
       };
@@ -86,33 +91,6 @@ export async function sendSms(payload: SmsPayload): Promise<SmsResult> {
     console.error("sendSms error:", error);
     return { success: false, error: error?.message || "Failed to send SMS" };
   }
-}
-
-// ── Convenience wrappers ──
-
-/**
- * Send a one-off SMS to a single recipient.
- */
-export async function sendSingleSms(
-  to: string,
-  message: string,
-  senderId?: string,
-  tenantId?: string,
-): Promise<SmsResult> {
-  return sendSms({ to, message, senderId, tenantId });
-}
-
-/**
- * Broadcast the same message to multiple recipients.
- * Arkessel's API supports batch recipients in one call.
- */
-export async function sendBulkSms(
-  recipients: string[],
-  message: string,
-  senderId?: string,
-  tenantId?: string,
-): Promise<SmsResult> {
-  return sendSms({ to: recipients, message, senderId, tenantId });
 }
 
 // ── Prebuilt templates (edit as needed) ──

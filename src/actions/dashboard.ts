@@ -7,15 +7,13 @@ import {
   subDays,
   startOfDay,
   endOfDay,
-  startOfMonth,
-  endOfMonth,
   subMonths,
 } from "date-fns";
 import T from "lodash/fp/T";
 import { getCurrentUser } from "./_actions";
 import { DEFAULT_TENANT_ID } from "@/lib/tenant";
-import { checkRole } from "@/utils/roles";
 import { toCedis } from "@/lib/money";
+import { addUp, dailyTotals, monthTotals, productTotals } from "@/lib/sales-totals";
 
 export interface AdminKpiMetrics {
   totalRevenueAllTime: number;
@@ -161,329 +159,14 @@ export interface ActivityHeatmapData {
 }
 
 // ──────────────────────────────────────────────────────────────
-// 1. Main stats: revenue, orders, AOV, low stock, unread notifs
-// ──────────────────────────────────────────────────────────────
-export async function getDashboardStats(): Promise<
-  Result<{
-    revenue: number;
-    orders: number;
-    aov: number;
-    lowStockCount: number;
-    unreadNotifications: number;
-  }>
-> {
-  try {
-    
-
-    const currentUser = await getCurrentUser();
-    if (!currentUser?.id) return Result.fail("Not Authorized");
-    const tenantId = currentUser.tenant_id || DEFAULT_TENANT_ID;
-
-    // Revenue and orders for today
-    const today = format(new Date(), "yyyy-MM-dd");
-    const todayStats = await db("v_sale_summary")
-      .where("tenant_id", tenantId)
-      .andWhere("status", "completed")
-      .andWhereRaw("DATE(sale_date) = ?", today)
-      .first(
-        db.raw(
-          "COUNT(*) as orders, SUM(total_amount_pesewas) / 100.0 as revenue, AVG(total_amount_pesewas) / 100.0 as aov",
-        ),
-      );
-
-    const revenue = Number(todayStats?.revenue) || 0;
-    const orders = Number(todayStats?.orders) || 0;
-    const aov = Number(todayStats?.aov) || 0;
-
-    const lowStockCount = await db("products")
-      .where("tenant_id", tenantId)
-      .andWhere("stock_quantity", "<", 5)
-      .count("id as count")
-      .first()
-      .then((r: any) => Number(r?.count) || 0);
-
-    // Unread notifications for the current user
-    const unreadNotifications = await db("notifications")
-      .where("tenant_id", tenantId)
-      .andWhere("user_id", currentUser?.id)
-      .andWhere("is_read", false)
-      .count("id as count")
-      .first()
-      .then((r: any) => Number(r?.count) || 0);
-
-    return Result.ok({
-      revenue,
-      orders,
-      aov,
-      lowStockCount,
-      unreadNotifications,
-    });
-  } catch (error: any) {
-    console.error("Failed to fetch dashboard stats:", error);
-    return Result.fail(error?.message || "Failed to fetch dashboard stats");
-  }
-}
-
-// ──────────────────────────────────────────────────────────────
-// 2. Sales over time (last N days)
+// 1. Activity Heatmap & Peak Hours (Last 30 Days)
 // ──────────────────────────────────────────────────────────────
 
-export async function getSalesOverTime(
-  days: number = 7,
-  tenantIdOverride?: string,
-): Promise<Result<{ date: string; revenue: number; orders: number }[]>> {
-  try {
-    let tenantId = tenantIdOverride;
-    if (!tenantId) {
-      const currentUser = await getCurrentUser();
-      if (!currentUser?.id) return Result.fail("Not Authorized");
-      tenantId = currentUser.tenant_id || DEFAULT_TENANT_ID;
-    }
-
-    const now = new Date();
-    const startDate = startOfDay(subDays(now, days - 1));
-    const endDate = endOfDay(now);
-
-    // 1. Fetch DB data — avoid wrapping sale_date in a function so SQLite
-    //    can use an index on the column directly in WHERE/GROUP BY/ORDER BY
-    const results = await db("v_sale_summary")
-      .select(db.raw("date(sale_date) as date_str"))
-      .select(db.raw("SUM(total_amount_pesewas) / 100.0 AS revenue"))
-      .count({ orders: "sale_id" })
-      .where({ status: "completed", tenant_id: tenantId })
-      .whereBetween("sale_date", [
-        startDate.toISOString(),
-        endDate.toISOString(),
-      ])
-      .groupByRaw("date(sale_date)")
-      .orderByRaw("date(sale_date) ASC");
-
-    // Convert results array to a lookup Map for O(1) access
-    const dbMap = new Map<string, { revenue: number; orders: number }>(
-      results.map((row: any) => [
-        row.date_str,
-        { revenue: Number(row.revenue) || 0, orders: Number(row.orders) || 0 },
-      ]),
-    );
-
-    const salesForLastSevenDays: {
-      date: string;
-      revenue: number;
-      orders: number;
-    }[] = [];
-
-    // 2. Generate final structure in a single, lightweight loop
-    for (let i = 0; i < days; i++) {
-      const currentDate = subDays(now, days - 1 - i);
-      const isoKey = format(currentDate, "yyyy-MM-dd");
-      const displayDate = format(currentDate, "MMM d");
-
-      const dbMatch = dbMap.get(isoKey);
-
-      salesForLastSevenDays.push({
-        date: displayDate,
-        revenue: dbMatch ? dbMatch.revenue : 0,
-        orders: dbMatch ? dbMatch.orders : 0,
-      });
-    }
-
-    return Result.ok(salesForLastSevenDays);
-  } catch (error: any) {
-    console.error("Failed to fetch sales over time:", error);
-
-    return Result.fail(error?.message || "Failed to fetch sales over time");
-  }
-}
-
-// ──────────────────────────────────────────────────────────────
-// 3. Top products by revenue
-// ──────────────────────────────────────────────────────────────
-export async function getTopProducts(
-  limit: number = 5,
-): Promise<
-  Result<{ id: string; name: string; revenue: number; quantity: number }[]>
-> {
-  try {
-    const currentUser = await getCurrentUser();
-    if (!currentUser?.id) return Result.fail("Not Authorized");
-    const tenantId = currentUser.tenant_id || DEFAULT_TENANT_ID;
-
-    const results = await db("sale_items as si")
-      .join("products as p", "si.product_id", "p.id")
-      .join("sales as s", "si.sales_id", "s.id")
-      .select(
-        "p.id",
-        "p.name",
-        db.raw("SUM(si.quantity * si.unit_price_pesewas) / 100.0 as revenue"),
-        db.raw("SUM(si.quantity) as quantity"),
-      )
-      .where("s.status", "completed")
-      .andWhere("s.tenant_id", tenantId)
-      .andWhere("p.tenant_id", tenantId)
-      .groupBy("p.id", "p.name")
-      .orderByRaw("revenue DESC")
-      .limit(limit);
-
-    const formatted = results.map((row: any) => ({
-      id: row.id,
-      name: row.name,
-      revenue: Number(row.revenue) || 0,
-      quantity: Number(row.quantity) || 0,
-    }));
-
-    return Result.ok(formatted);
-  } catch (error: any) {
-    console.error("Failed to fetch top products:", error);
-    return Result.fail(error?.message || "Failed to fetch top products");
-  }
-}
-
-// ──────────────────────────────────────────────────────────────
-// 4. Revenue by category
-// ──────────────────────────────────────────────────────────────
-export async function getRevenueByCategory(): Promise<
-  Result<{ category: string; revenue: number }[]>
-> {
-  try {
-    const currentUser = await getCurrentUser();
-    if (!currentUser?.id) return Result.fail("Not Authorized");
-    const tenantId = currentUser.tenant_id || DEFAULT_TENANT_ID;
-
-    const results = await db("sale_items as si")
-      .join("products as p", "si.product_id", "p.id")
-      .join("product_categories as c", "p.category_id", "c.id")
-      .join("sales as s", "si.sales_id", "s.id")
-      .select(
-        "c.name as category",
-        db.raw("SUM(si.quantity * si.unit_price_pesewas) / 100.0 as revenue"),
-      )
-      .where("s.status", "completed")
-      .andWhere("s.tenant_id", tenantId)
-      .andWhere("p.tenant_id", tenantId)
-      .groupBy("c.id", "c.name")
-      .orderByRaw("revenue DESC");
-
-    const formatted = results.map((row: any) => ({
-      category: row.category,
-      revenue: Number(row.revenue) || 0,
-    }));
-
-    return Result.ok(formatted);
-  } catch (error: any) {
-    console.error("Failed to fetch revenue by category:", error);
-    return Result.fail(error?.message || "Failed to fetch revenue by category");
-  }
-}
-
-// ──────────────────────────────────────────────────────────────
-// 5. Recent sales (last N)
-// ──────────────────────────────────────────────────────────────
-// export async function getRecentSales(
-//   limit: number = 10,
-// ): Promise<
-//   Result<{ id: string; customer: string; total: number; date: string }[]>
-// > {
-//   try {
-//     const results = await db("v_sale_summary")
-//       .select(
-//         "sale_id as id",
-//         "customer_name as customer",
-//         "total_amount as total",
-//         "sale_date as date",
-//       )
-//       .where("status", "completed")
-//       .orderBy("sale_date", "desc")
-//       .limit(limit);
-
-//     const formatted = results.map((row: any) => ({
-//       id: row.id,
-//       customer: row.customer || "Guest",
-//       total: Number(row.total) || 0,
-//       date: format(new Date(row.date), "MMM d, yyyy h:mm a"),
-//     }));
-
-//     return Result.ok(formatted);
-//   } catch (error: any) {
-//     console.error("Failed to fetch recent sales:", error);
-//     return Result.fail(error?.message || "Failed to fetch recent sales");
-//   }
-// }
-
-// ──────────────────────────────────────────────────────────────
-// 6. Stock alerts (products below threshold)
-// ──────────────────────────────────────────────────────────────
-export async function getStockAlerts(
-  threshold: number = 5,
-): Promise<Result<{ id: string; name: string; stock: number }[]>> {
-  try {
-    const currentUser = await getCurrentUser();
-    if (!currentUser?.id) return Result.fail("Not Authorized");
-    const tenantId = currentUser.tenant_id || DEFAULT_TENANT_ID;
-
-    const results = await db("products")
-      .select("id", "name", "stock_quantity as stock")
-      .where("tenant_id", tenantId)
-      .andWhere("stock_quantity", "<", threshold)
-      .orderBy("stock_quantity", "asc");
-
-    return Result.ok(results);
-  } catch (error: any) {
-    console.error("Failed to fetch stock alerts:", error);
-    return Result.fail(error?.message || "Failed to fetch stock alerts");
-  }
-}
-
-// ──────────────────────────────────────────────────────────────
-// 7. Top products by quantity sold (for pie chart)
-// ──────────────────────────────────────────────────────────────
-export async function getTopProductsByQuantity(
-  limit: number = 10,
-): Promise<Result<{ id: string; name: string; quantity: number }[]>> {
-  try {
-    const currentUser = await getCurrentUser();
-    if (!currentUser?.id) return Result.fail("Not Authorized");
-    const tenantId = currentUser.tenant_id || DEFAULT_TENANT_ID;
-
-    const results = await db("sale_items as si")
-      .join("products as p", "si.product_id", "p.id")
-      .join("sales as s", "si.sales_id", "s.id")
-      .select("p.id", "p.name", db.raw("SUM(si.quantity) as quantity"))
-      .where("s.status", "completed")
-      .andWhere("s.tenant_id", tenantId)
-      .andWhere("p.tenant_id", tenantId)
-      .groupBy("p.id", "p.name")
-      .orderByRaw("quantity DESC")
-      .limit(limit);
-
-    const formatted = results.map((row: any) => ({
-      id: row.id,
-      name: row.name,
-      quantity: Number(row.quantity) || 0,
-    }));
-
-    return Result.ok(formatted);
-  } catch (error) {
-    console.error("Failed to fetch top products by quantity:", error);
-    return Result.fail("Failed to fetch top products by quantity");
-  }
-}
-
-// ──────────────────────────────────────────────────────────────
-// 8. Activity Heatmap & Peak Hours (Last 30 Days)
-// ──────────────────────────────────────────────────────────────
-
-export async function getActivityHeatmapData(
-  days: number = 30,
-  tenantIdOverride?: string,
+async function getActivityHeatmapData(
+  days: number,
+  tenantId: string,
 ): Promise<Result<ActivityHeatmapData>> {
   try {
-    let tenantId = tenantIdOverride;
-    if (!tenantId) {
-      const currentUser = await getCurrentUser();
-      if (!currentUser?.id) return Result.fail("Not Authorized");
-      tenantId = currentUser.tenant_id || DEFAULT_TENANT_ID;
-    }
-
     const now = new Date();
     const startDate = startOfDay(subDays(now, days - 1));
     const endDate = endOfDay(now);
@@ -492,30 +175,10 @@ export async function getActivityHeatmapData(
     const endIso = endDate.toISOString();
 
     // 1. Fetch Sales over the period
-    let salesRows: any[] = [];
-    try {
-      salesRows = await db("v_sale_summary")
-        .select("sale_id", "sale_date", "total_amount_pesewas", "status")
-        .where("tenant_id", tenantId)
-        .andWhere("status", "completed")
-        .andWhereBetween("sale_date", [startIso, endIso]);
-    } catch {
-      // Fallback to direct sales table if view is not accessible
-      try {
-        salesRows = await db("sales")
-          .select(
-            "id as sale_id",
-            "date as sale_date",
-            "total_amount_pesewas",
-            "status",
-          )
-          .where("tenant_id", tenantId)
-          .andWhere("status", "completed")
-          .andWhereBetween("date", [startIso, endIso]);
-      } catch {
-        salesRows = [];
-      }
-    }
+    const salesRows = await db("sales")
+      .select("date as sale_date", "total_amount_pesewas")
+      .where({ tenant_id: tenantId, status: "completed" })
+      .whereBetween("date", [startIso, endIso]);
 
     // 2. Fetch Inventory Updates & Restocks over the period
     const inventoryEventRows: any[] = [];
@@ -741,36 +404,8 @@ export async function getActivityHeatmapData(
 }
 
 // ──────────────────────────────────────────────────────────────
-// 9. Comprehensive Admin Dashboard Data Aggregation
+// 2. Comprehensive Admin Dashboard Data Aggregation
 // ──────────────────────────────────────────────────────────────
-
-/**
- * Drop-in replacement for `getComprehensiveAdminDashboardData`.
- *
- * Paste this in place of the original function. It assumes the same
- * surrounding imports/types as your existing file (`db`, `Result`,
- * `getCurrentUser`, the `date-fns` helpers, `getSalesOverTime`,
- * `getActivityHeatmapData`, and the `Admin*` types). Two additions you'll
- * need to import if they aren't already in scope: `checkRole` from
- * "@/utils/roles" and `startOfMonth`/`endOfMonth`/`subMonths` from
- * "date-fns" (the last two were missing before, which is part of the
- * last-month bug below).
- *
- * If this lives in the same file as the employee-sales-summary action,
- * dedupe `dbBound` / `num` / `round1` / `round2` / `SALE_DATES_ARE_UTC`
- * against that file instead of redefining them here.
- */
-
-// Set to match how `sales.date` / `v_activity_logs.created_at` are stored.
-// See the same flag in the sales-summary rewrite — it must agree with
-// whatever convention your columns actually use.
-const SALE_DATES_ARE_UTC = true;
-
-function dbBound(d: Date): string {
-  return SALE_DATES_ARE_UTC
-    ? d.toISOString().slice(0, 19).replace("T", " ")
-    : format(d, "yyyy-MM-dd HH:mm:ss");
-}
 
 const num = (v: any) => Number(v) || 0;
 const round1 = (n: number) => Math.round((Number(n) || 0) * 10) / 10;
@@ -798,62 +433,6 @@ export async function getComprehensiveAdminDashboardData(): Promise<
     }
 
     const now = new Date();
-
-    const todayStart = startOfDay(now);
-    const todayEnd = endOfDay(now);
-    const yesterdayStart = startOfDay(subDays(now, 1));
-    const yesterdayEnd = endOfDay(subDays(now, 1));
-    const thisMonthStart = startOfMonth(now);
-    const thisMonthEnd = endOfDay(now);
-    const lastMonthStart = startOfMonth(subMonths(now, 1));
-    const lastMonthEnd = endOfMonth(subMonths(now, 1));
-
-    const periodStatsP = db("sales")
-      .where("tenant_id", tenantId)
-      .andWhere("status", "completed")
-      .select(
-        db.raw(
-          `
-          COUNT(*)          as all_time_orders,
-          SUM(total_amount_pesewas) / 100.0 as all_time_revenue,
-          AVG(total_amount_pesewas) / 100.0 as all_time_aov,
-          SUM(CASE WHEN datetime(date) BETWEEN datetime(?) AND datetime(?) THEN 1 ELSE 0 END)             as today_orders,
-          SUM(CASE WHEN datetime(date) BETWEEN datetime(?) AND datetime(?) THEN total_amount_pesewas ELSE 0 END) / 100.0  as today_revenue,
-          SUM(CASE WHEN datetime(date) BETWEEN datetime(?) AND datetime(?) THEN 1 ELSE 0 END)             as yesterday_orders,
-          SUM(CASE WHEN datetime(date) BETWEEN datetime(?) AND datetime(?) THEN total_amount_pesewas ELSE 0 END) / 100.0  as yesterday_revenue,
-          SUM(CASE WHEN datetime(date) BETWEEN datetime(?) AND datetime(?) THEN 1 ELSE 0 END)             as this_month_orders,
-          SUM(CASE WHEN datetime(date) BETWEEN datetime(?) AND datetime(?) THEN total_amount_pesewas ELSE 0 END) / 100.0  as this_month_revenue,
-          SUM(CASE WHEN datetime(date) BETWEEN datetime(?) AND datetime(?) THEN 1 ELSE 0 END)             as last_month_orders,
-          SUM(CASE WHEN datetime(date) BETWEEN datetime(?) AND datetime(?) THEN total_amount_pesewas ELSE 0 END) / 100.0  as last_month_revenue
-          `,
-          [
-            dbBound(todayStart),
-            dbBound(todayEnd),
-            dbBound(todayStart),
-            dbBound(todayEnd),
-            dbBound(yesterdayStart),
-            dbBound(yesterdayEnd),
-            dbBound(yesterdayStart),
-            dbBound(yesterdayEnd),
-            dbBound(thisMonthStart),
-            dbBound(thisMonthEnd),
-            dbBound(thisMonthStart),
-            dbBound(thisMonthEnd),
-            dbBound(lastMonthStart),
-            dbBound(lastMonthEnd),
-            dbBound(lastMonthStart),
-            dbBound(lastMonthEnd),
-          ],
-        ),
-      )
-      .first();
-
-    const totalUnitsSoldP = db("sale_items as si")
-      .join("sales as s", "si.sales_id", "s.id")
-      .where("s.tenant_id", tenantId)
-      .andWhere("s.status", "completed")
-      .sum("si.quantity as totalUnits")
-      .first();
 
     const productStatsP = db("products")
       .where("tenant_id", tenantId)
@@ -894,77 +473,6 @@ export async function getComprehensiveAdminDashboardData(): Promise<
       .count("id as count")
       .first()
       .catch(() => ({ count: 0 }));
-
-    const salesOverTimeP = Promise.all([
-      getSalesOverTime(7, tenantId),
-      getSalesOverTime(14, tenantId),
-      getSalesOverTime(30, tenantId),
-    ]);
-
-    const topProductsByRevenueP = db("sale_items as si")
-      .join("products as p", "si.product_id", "p.id")
-      .leftJoin("product_categories as c", "p.category_id", "c.id")
-      .join("sales as s", "si.sales_id", "s.id")
-      .select(
-        "p.id",
-        "p.name",
-        "p.unit_price",
-        db.raw("COALESCE(c.name, 'Uncategorized') as category_name"),
-        db.raw("SUM(si.quantity * si.unit_price_pesewas) / 100.0 as revenue"),
-        db.raw("SUM(si.quantity) as quantity"),
-      )
-      .where("s.tenant_id", tenantId)
-      .andWhere("p.tenant_id", tenantId)
-      .andWhere("s.status", "completed")
-      .groupBy("p.id", "p.name", "p.unit_price", "c.name")
-      .orderByRaw("revenue DESC")
-      .limit(10);
-
-    const topProductsByQuantityP = db("sale_items as si")
-      .join("products as p", "si.product_id", "p.id")
-      .leftJoin("product_categories as c", "p.category_id", "c.id")
-      .join("sales as s", "si.sales_id", "s.id")
-      .select(
-        "p.id",
-        "p.name",
-        "p.unit_price",
-        db.raw("COALESCE(c.name, 'Uncategorized') as category_name"),
-        db.raw("SUM(si.quantity * si.unit_price_pesewas) / 100.0 as revenue"),
-        db.raw("SUM(si.quantity) as quantity"),
-      )
-      .where("s.tenant_id", tenantId)
-      .andWhere("p.tenant_id", tenantId)
-      .andWhere("s.status", "completed")
-      .groupBy("p.id", "p.name", "p.unit_price", "c.name")
-      .orderByRaw("quantity DESC")
-      .limit(10);
-
-    const categoryP = db("sale_items as si")
-      .join("products as p", "si.product_id", "p.id")
-      .leftJoin("product_categories as c", "p.category_id", "c.id")
-      .join("sales as s", "si.sales_id", "s.id")
-      .select(
-        db.raw("COALESCE(c.name, 'General') as category"),
-        db.raw("SUM(si.quantity * si.unit_price_pesewas) / 100.0 as revenue"),
-        db.raw("SUM(si.quantity) as item_count"),
-      )
-      .where("s.tenant_id", tenantId)
-      .andWhere("p.tenant_id", tenantId)
-      .andWhere("s.status", "completed")
-      .groupBy("c.id", "c.name")
-      .orderByRaw("revenue DESC");
-
-    const monthSalesP = db("sales")
-      .where("tenant_id", tenantId)
-      .select(
-        db.raw("CAST(strftime('%m', date) AS INTEGER) AS month"),
-        db.raw("strftime('%Y', date) AS year"),
-      )
-      .select(db.raw("SUM(total_amount_pesewas) / 100.0 AS total_sales"))
-      .whereRaw("strftime('%Y', date) = strftime('%Y', 'now', 'localtime')")
-      .andWhere("status", "completed")
-      .groupByRaw("strftime('%Y', date), strftime('%m', date)")
-      .orderByRaw("strftime('%Y', date) ASC, strftime('%m', date) ASC");
 
     const recentTransactionsP = db("v_sale_summary")
       .where("tenant_id", tenantId)
@@ -1022,41 +530,28 @@ export async function getComprehensiveAdminDashboardData(): Promise<
 
     const heatmapP = getActivityHeatmapData(30, tenantId);
 
-    // Everything above is independent of everything else, so it all goes
-    // out together instead of the original's ~20 sequential round trips.
-    // (If your sqlite driver is synchronous — e.g. better-sqlite3 — this
-    // won't add true concurrency, but it still cuts total round trips from
-    // ~20 queries to ~14, which is where most of the win comes from.)
     const [
-      periodStats,
-      totalUnitsSoldRow,
+      months,
+      last30Days,
+      products,
       productStats,
       customersCountRow,
       suppliersCountRow,
       roleCounts,
       unreadNotifRow,
-      [sales7dRes, sales14dRes, sales30dRes],
-      topProductsByRevenueRaw,
-      topProductsByQuantityRaw,
-      categoryRaw,
-      monthSales,
       recentTransactionsRows,
       stockAlertRows,
       recentActivityRows,
       heatmapRes,
     ] = await Promise.all([
-      periodStatsP,
-      totalUnitsSoldP,
+      monthTotals({ tenantId }),
+      dailyTotals({ tenantId }, 30, now),
+      productTotals({ tenantId }),
       productStatsP,
       customersCountP,
       suppliersCountP,
       roleCountsP,
       unreadNotifP,
-      salesOverTimeP,
-      topProductsByRevenueP,
-      topProductsByQuantityP,
-      categoryP,
-      monthSalesP,
       recentTransactionsP,
       stockAlertRowsP,
       recentActivityP,
@@ -1064,17 +559,20 @@ export async function getComprehensiveAdminDashboardData(): Promise<
     ]);
 
     // ── All-time / units ──
-    const totalRevenueAllTime = num(periodStats?.all_time_revenue);
-    const totalOrdersAllTime = num(periodStats?.all_time_orders);
-    const allTimeAov = num(periodStats?.all_time_aov);
-    const totalUnitsSoldAllTime = num(totalUnitsSoldRow?.totalUnits);
+    const allTime = addUp(months.values());
+    const totalRevenueAllTime = toCedis(allTime.revenuePesewas);
+    const totalOrdersAllTime = allTime.orders;
+    const allTimeAov = totalOrdersAllTime ? totalRevenueAllTime / totalOrdersAllTime : 0;
+    const totalUnitsSoldAllTime = products.reduce((sum, product) => sum + product.quantity, 0);
 
     // ── Today / yesterday ──
-    const todayRevenue = num(periodStats?.today_revenue);
-    const todayOrders = num(periodStats?.today_orders);
+    const today = last30Days[last30Days.length - 1];
+    const yesterday = last30Days[last30Days.length - 2];
+    const todayRevenue = toCedis(today.revenuePesewas);
+    const todayOrders = today.orders;
     const todayAov = todayOrders ? todayRevenue / todayOrders : 0;
-    const yesterdayRevenue = num(periodStats?.yesterday_revenue);
-    const yesterdayOrders = num(periodStats?.yesterday_orders);
+    const yesterdayRevenue = toCedis(yesterday.revenuePesewas);
+    const yesterdayOrders = yesterday.orders;
 
     const todayVsYesterdayRevenueDelta = pctChange(
       todayRevenue,
@@ -1083,10 +581,12 @@ export async function getComprehensiveAdminDashboardData(): Promise<
     const todayVsYesterdayOrdersDelta = pctChange(todayOrders, yesterdayOrders);
 
     // ── This month / last month ──
-    const thisMonthRevenue = num(periodStats?.this_month_revenue);
-    const thisMonthOrders = num(periodStats?.this_month_orders);
-    const lastMonthRevenue = num(periodStats?.last_month_revenue);
-    const lastMonthOrders = num(periodStats?.last_month_orders);
+    const thisMonth = months.get(format(now, "yyyy-MM"));
+    const lastMonth = months.get(format(subMonths(now, 1), "yyyy-MM"));
+    const thisMonthRevenue = toCedis(thisMonth?.revenuePesewas ?? 0);
+    const thisMonthOrders = thisMonth?.orders ?? 0;
+    const lastMonthRevenue = toCedis(lastMonth?.revenuePesewas ?? 0);
+    const lastMonthOrders = lastMonth?.orders ?? 0;
     const thisMonthVsLastMonthRevenueDelta = pctChange(
       thisMonthRevenue,
       lastMonthRevenue,
@@ -1113,49 +613,55 @@ export async function getComprehensiveAdminDashboardData(): Promise<
 
     const unreadNotifications = num((unreadNotifRow as any)?.count);
 
-    const salesOverTime7d =
-      sales7dRes.success && sales7dRes.data ? sales7dRes.data : [];
-    const salesOverTime14d =
-      sales14dRes.success && sales14dRes.data ? sales14dRes.data : [];
-    const salesOverTime30d =
-      sales30dRes.success && sales30dRes.data ? sales30dRes.data : [];
+    const salesOverTime30d = last30Days.map(({ day, orders, revenuePesewas }) => ({
+      date: format(new Date(day), "MMM d"),
+      revenue: toCedis(revenuePesewas),
+      orders,
+    }));
+    const salesOverTime14d = salesOverTime30d.slice(-14);
+    const salesOverTime7d = salesOverTime30d.slice(-7);
 
     // ── Top products ──
-    const toTopProduct = (row: any): AdminTopProduct => {
-      const rev = num(row.revenue);
-      return {
-        id: row.id,
-        name: row.name,
-        categoryName: row.category_name,
-        revenue: rev,
-        quantity: num(row.quantity),
-        sellingPrice: num(row.unit_price),
-        percentageOfTotal: totalRevenueAllTime
-          ? round1((rev / totalRevenueAllTime) * 100)
-          : 0,
-      };
-    };
-    const topProductsByRevenue: AdminTopProduct[] =
-      topProductsByRevenueRaw.map(toTopProduct);
-    const topProductsByQuantity: AdminTopProduct[] =
-      topProductsByQuantityRaw.map(toTopProduct);
+    const topProducts = (by: "revenuePesewas" | "quantity"): AdminTopProduct[] =>
+      [...products]
+        .sort((a, b) => b[by] - a[by])
+        .slice(0, 10)
+        .map((product) => {
+          const revenue = toCedis(product.revenuePesewas);
+          return {
+            id: product.id,
+            name: product.name,
+            categoryName: product.category ?? "Uncategorized",
+            revenue,
+            quantity: product.quantity,
+            sellingPrice: product.unitPrice,
+            percentageOfTotal: totalRevenueAllTime
+              ? round1((revenue / totalRevenueAllTime) * 100)
+              : 0,
+          };
+        });
+    const topProductsByRevenue = topProducts("revenuePesewas");
+    const topProductsByQuantity = topProducts("quantity");
 
     // ── Category revenue ──
-    const categorySum = categoryRaw.reduce(
-      (acc: number, curr: any) => acc + num(curr.revenue),
-      0,
-    );
-    const revenueByCategory: AdminCategoryRevenue[] = categoryRaw.map(
-      (row: any) => {
-        const rev = num(row.revenue);
-        return {
-          category: row.category,
-          revenue: rev,
-          percentage: categorySum ? round1((rev / categorySum) * 100) : 0,
-          itemCount: num(row.item_count),
-        };
-      },
-    );
+    const categories = new Map<string, { revenuePesewas: number; itemCount: number }>();
+    let categorySum = 0;
+    for (const product of products) {
+      const name = product.category ?? "General";
+      const category = categories.get(name) ?? { revenuePesewas: 0, itemCount: 0 };
+      category.revenuePesewas += product.revenuePesewas;
+      category.itemCount += product.quantity;
+      categorySum += product.revenuePesewas;
+      categories.set(name, category);
+    }
+    const revenueByCategory: AdminCategoryRevenue[] = [...categories]
+      .sort(([, a], [, b]) => b.revenuePesewas - a.revenuePesewas)
+      .map(([category, { revenuePesewas, itemCount }]) => ({
+        category,
+        revenue: toCedis(revenuePesewas),
+        percentage: categorySum ? round1((revenuePesewas / categorySum) * 100) : 0,
+        itemCount,
+      }));
 
     // ── Monthly sales, current year ──
     const monthsOfYear = [
@@ -1173,8 +679,8 @@ export async function getComprehensiveAdminDashboardData(): Promise<
       "December",
     ];
     const totalMonthlySales = monthsOfYear.map((month, index) => {
-      const match = monthSales.find((s: any) => Number(s.month) === index + 1);
-      return { month, value: match ? num(match.total_sales) : 0 };
+      const total = months.get(format(new Date(now.getFullYear(), index, 1), "yyyy-MM"));
+      return { month, value: toCedis(total?.revenuePesewas ?? 0) };
     });
 
     // ── Recent transactions ──

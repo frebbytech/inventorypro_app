@@ -6,6 +6,7 @@ import { getUsersWithEODEnabled } from "@/lib/eod-users";
 import { sendDailySalesReportAuto } from "@/actions/daily-reports";
 import { Result } from "@/types/globals";
 import { runWithAuthContext } from "@/lib/request-context";
+import { runMaintenance } from "@/lib/maintenance";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -449,7 +450,14 @@ export async function GET(req: NextRequest) {
   }
 
   const result = await checkAndSendEODReportsAuto();
-  return NextResponse.json(result, {
-    status: result.success ? 200 : 500,
-  });
+  await runMaintenance();
+  if (!result.success) {
+    return NextResponse.json({ success: false }, { status: 500 });
+  }
+  // The caller's log is public, so it gets the totals and not which stores or why.
+  const { results, ...totals } = result.data!;
+  for (const { tenantId, message } of results.filter((store) => !store.success)) {
+    console.error("[eod] A daily report was not sent.", { tenantId, message });
+  }
+  return NextResponse.json({ success: true, data: totals });
 }

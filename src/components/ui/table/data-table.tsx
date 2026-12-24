@@ -57,6 +57,7 @@ import DataExport from "./data-export";
 import { BulkActions } from "./bulk-actions";
 import { PDFColumnConfig } from "@/config/data-export";
 import { format } from "date-fns";
+import type { ListName } from "@/lib/lists";
 
 export function extractPDFColumnsFromTable<TData>(
   visibleColumns: Column<TData, any>[],
@@ -101,7 +102,8 @@ export function extractPDFColumnsFromTable<TData>(
 interface DataTableProps<TData, TValue> {
   columns: ColumnDef<TData, TValue>[];
   data: TData[];
-  dataExports?: TData[];
+  /** The list to export, see `src/lib/lists.ts`. Without it there is no Export button. */
+  exportList?: ListName;
   totalItems: number;
   pageSizeOptions?: number[];
   tableName?: string;
@@ -126,7 +128,7 @@ interface DataTableProps<TData, TValue> {
 export function DataTable<TData, TValue>({
   columns,
   data,
-  dataExports,
+  exportList,
   totalItems,
   pageSizeOptions = [10, 20, 30, 40, 50],
   tableName,
@@ -344,11 +346,13 @@ export function DataTable<TData, TValue>({
                 </div>
               )}
               {currentView === "table" && <ColumnFilter table={table} />}
-              <DataExport
-                data={dataExports || []}
+              {exportList && (
+                <DataExport
+                  list={exportList}
                 title={tableName}
                 columns={table.getVisibleFlatColumns()}
               />
+              )}
             </div>
           </div>
         </div>

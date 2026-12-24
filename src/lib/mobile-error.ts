@@ -228,3 +228,11 @@ export function sanitizeMobileServerError(
     code: "INTERNAL_ERROR",
   };
 }
+
+export function getErrorStatus(err: unknown): {
+  status: number;
+  message: string;
+  code: MobileErrorCode;
+} {
+  return sanitizeMobileServerError(err, { context: "mobile-api" });
+}

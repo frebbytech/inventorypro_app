@@ -141,8 +141,9 @@ describe("Web/mobile timestamp normalization and today sales sync visibility", (
 
   it("includes space-formatted web sales from today in mobile sales, dashboard, and report endpoints", async () => {
     const now = new Date();
-    const olderMobileSaleTime = new Date(now.getTime() - 20 * 60 * 1000);
-    const newerWebSaleTime = new Date(now.getTime() - 5 * 60 * 1000);
+    // Both today, also when this runs just after midnight.
+    const olderMobileSaleTime = new Date(getDateRangeStartIso("today", 0) ?? now);
+    const newerWebSaleTime = now;
 
     const mobileSaleId = generateId("sal");
     const webSaleId = generateId("sal");

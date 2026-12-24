@@ -578,6 +578,64 @@ export default function ProductionOpsConsole({
         )}
       </section>
 
+      <section className="rounded-lg border border-border bg-card">
+        <div className="flex items-center gap-2 border-b border-border px-5 py-4">
+          <AlertCircle className="h-4 w-4 text-primary" />
+          <div>
+            <h2 className="text-sm font-semibold text-foreground">Errors and messages</h2>
+            <p className="text-xs text-muted-foreground">
+              Emails, SMS and push notifications: {snapshot.messages.waiting} waiting to be sent,{" "}
+              {snapshot.messages.failedToday} given up in the last 24 hours.
+            </p>
+          </div>
+        </div>
+
+        {snapshot.errors.length === 0 ? (
+          <div className="px-5 py-8 text-center text-xs text-muted-foreground">
+            No errors in the last 30 days.
+          </div>
+        ) : (
+          <div className="overflow-x-auto">
+            <table className="w-full border-collapse text-left text-xs">
+              <thead>
+                <tr className="border-b border-border bg-muted/30 text-[11px] font-medium uppercase tracking-wider text-muted-foreground">
+                  <th className="px-4 py-2.5">Error</th>
+                  <th className="px-4 py-2.5">Where</th>
+                  <th className="px-4 py-2.5">Times</th>
+                  <th className="px-4 py-2.5">Last seen</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-border">
+                {snapshot.errors.map((error) => (
+                  <tr key={error.id} className="align-top hover:bg-muted/25">
+                    <td className="max-w-md px-4 py-2.5 text-foreground">
+                      {error.stack ? (
+                        <details>
+                          <summary className="cursor-pointer break-words">{error.message}</summary>
+                          <pre className="mt-2 overflow-x-auto text-[11px] text-muted-foreground">
+                            {error.stack}
+                          </pre>
+                        </details>
+                      ) : (
+                        <span className="break-words">{error.message}</span>
+                      )}
+                    </td>
+                    <td className="px-4 py-2.5 text-muted-foreground">
+                      {error.source}
+                      {error.appVersion ? ` ${error.appVersion}` : ""}, {error.place}
+                    </td>
+                    <td className="px-4 py-2.5 text-muted-foreground">{error.times}</td>
+                    <td className="px-4 py-2.5 text-muted-foreground">
+                      {formatDateTime(error.lastSeenAt)}
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        )}
+      </section>
+
       {/* Automated EOD Cron Dispatch History */}
       <section className="rounded-lg border border-border bg-card">
         <div className="flex items-center justify-between border-b border-border px-5 py-4">

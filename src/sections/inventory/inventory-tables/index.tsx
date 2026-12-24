@@ -100,7 +100,12 @@ export default function InventoryTable({
           </Button>
         </div>
       </div>
-      <DataTable columns={columns} data={data} totalItems={totalData} />
+      <DataTable
+        exportList="inventory"
+        columns={columns}
+        data={data}
+        totalItems={totalData}
+      />
     </div>
   );
 }

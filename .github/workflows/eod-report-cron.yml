@@ -21,6 +21,14 @@ jobs:
     timeout-minutes: 2
 
     steps:
+      # GitHub emails the owner of the repository when a run fails, also for this check.
+      - name: Check that the site and its database answer
+        env:
+          ENDPOINT: ${{ vars.EOD_REPORT_URL || 'https://inventorypro-app-drab.vercel.app/api/cron/eod-report' }}
+        run: |
+          curl --silent --show-error --fail --max-time 15 --retry 3 --retry-delay 10 \
+            --retry-all-errors -o /dev/null "${ENDPOINT%/api/*}/api/health"
+
       - name: Verify CRON_SECRET is configured
         env:
           CRON_SECRET: ${{ secrets.CRON_SECRET }}

@@ -3867,3 +3867,5 @@ const styles = StyleSheet.create({
     gap: 12,
   },
 });
+
+export { ErrorBoundary } from "@/components/ErrorBoundary";

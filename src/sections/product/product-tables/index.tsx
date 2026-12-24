@@ -135,6 +135,7 @@ export default function ProductTable({
 
       <DataTable
         tableName="products"
+        exportList="products"
         columns={columns}
         data={data}
         totalItems={totalData}

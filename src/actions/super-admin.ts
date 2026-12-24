@@ -781,10 +781,14 @@ const TENANT_DELETE_ORDER = [
   "refunds",
   "daily_sales_reports",
   "eod_dispatch_locks",
+  "outgoing_messages",
   "api_settings",
   "settings",
   "sync_events",
   "idempotency_keys",
+  // Last, because deleting a sale changes these totals.
+  "sales_month_totals",
+  "product_sales_totals",
   "users",
 ] as const;
 

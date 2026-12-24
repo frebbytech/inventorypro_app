@@ -21,24 +21,6 @@ import {
 // Read functions (tenant-scoped)
 // ──────────────────────────────────────────────────────────────
 
-export async function getInventories(): Promise<Result<InventoryInfoView[]>> {
-  try {
-    const currentUser = await getCurrentUser();
-    if (!currentUser?.id) return Result.fail("Unauthorized");
-    const tenantId = currentUser.tenant_id || DEFAULT_TENANT_ID;
-
-    const records = await db("v_inventory_product_details")
-      .select("*")
-      .where("tenant_id", tenantId)
-      .orderBy("restock_date", "desc");
-
-    return Result.ok(records);
-  } catch (error: any) {
-    console.error("Failed to fetch inventory:", error);
-    return Result.fail(error?.message || "Failed to fetch inventory");
-  }
-}
-
 export async function getInventory(
   id: string,
 ): Promise<Result<InventoryInfoView>> {

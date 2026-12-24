@@ -69,7 +69,6 @@ export function createTenantSyncSseResponse(opts: {
       const heartbeat = setInterval(() => {
         if (closed) return;
         sendFrame("ping", { ts: Date.now(), cursor: lastSentCursor });
-        queueSend();
       }, 20_000);
 
       cleanupFn = () => {

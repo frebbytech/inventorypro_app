@@ -3,7 +3,7 @@ import "server-only";
 import db from "@/db/knex";
 import { createActivityLog } from "@/lib/activity-log";
 import { getAuthSession } from "@/lib/auth";
-import { dispatchExpoPushNotifications } from "@/lib/pushNotifications";
+import { queueMessages } from "@/lib/outbox";
 import { emitSyncEvent } from "@/lib/sync-bus";
 import { DEFAULT_TENANT_ID } from "@/lib/tenant";
 import { InsertNotification, Result } from "@/types/globals";
@@ -67,22 +67,27 @@ export async function createNotification(
       actorUserId: currentUser?.id || null,
     });
 
-    void dispatchExpoPushNotifications({
-      tenantId,
-      items: [
-        {
-          userId: notificationData.user_id,
-          title: notificationData.title,
-          body: notificationData.message || notificationData.title,
-          data: {
-            notificationId: newId,
-            type: notificationData.type,
-            referenceType: notificationData.reference_type || null,
-            referenceId: notificationData.reference_id || null,
-          },
+    await queueMessages([
+      {
+        tenantId,
+        channel: "push",
+        content: {
+          items: [
+            {
+              userId: notificationData.user_id,
+              title: notificationData.title,
+              body: notificationData.message || notificationData.title,
+              data: {
+                notificationId: newId,
+                type: notificationData.type,
+                referenceType: notificationData.reference_type || null,
+                referenceId: notificationData.reference_id || null,
+              },
+            },
+          ],
         },
-      ],
-    }).catch(() => {});
+      },
+    ]);
 
     return Result.ok({ id: newId });
   } catch (error: any) {

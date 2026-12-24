@@ -56,6 +56,17 @@ export interface EodRunItem {
   errorMessage: string | null;
 }
 
+export interface ErrorReportItem {
+  id: string;
+  source: string;
+  place: string;
+  message: string;
+  stack: string | null;
+  appVersion: string | null;
+  times: number;
+  lastSeenAt: string;
+}
+
 export interface ProductionOpsSnapshot {
   checkedAt: string;
   nodeEnv: string;
@@ -86,6 +97,9 @@ export interface ProductionOpsSnapshot {
     devices: BoundMobileDeviceItem[];
   };
   eodRuns: EodRunItem[];
+  /** Emails, SMS and push notifications. */
+  messages: { waiting: number; failedToday: number };
+  errors: ErrorReportItem[];
   platformTotals: {
     tenants: number;
     users: number;
@@ -443,7 +457,7 @@ export async function getProductionOpsSnapshot(): Promise<ProductionOpsSnapshot>
   ];
 
   // Fetch bound mobile push devices & stats
-  const [tokenRows, eodRows, tenantCountRow, userCountRow, sessionRows] =
+  const [tokenRows, eodRows, tenantCountRow, userCountRow, sessionRows, messageRow, errorRows] =
     await Promise.all([
       db("mobile_push_tokens as mpt")
         .leftJoin("tenants as t", "mpt.tenant_id", "t.id")
@@ -486,6 +500,16 @@ export async function getProductionOpsSnapshot(): Promise<ProductionOpsSnapshot>
         .whereRaw("expires_at > CURRENT_TIMESTAMP")
         .select("client_type")
         .catch(() => []),
+      db("outgoing_messages")
+        .select(
+          db.raw("SUM(status IN ('queued', 'sending')) as waiting"),
+          db.raw("SUM(status = 'failed' AND done_at_ms > ?) as failed", [
+            Date.now() - 24 * 60 * 60 * 1000,
+          ]),
+        )
+        .first()
+        .catch(() => null),
+      db("error_reports").orderBy("last_seen_ms", "desc").limit(20).catch(() => []),
     ]);
 
   let activeTotal = 0;
@@ -562,6 +586,20 @@ export async function getProductionOpsSnapshot(): Promise<ProductionOpsSnapshot>
       devices,
     },
     eodRuns,
+    messages: {
+      waiting: Number(messageRow?.waiting ?? 0),
+      failedToday: Number(messageRow?.failed ?? 0),
+    },
+    errors: errorRows.map((row: any) => ({
+      id: row.fingerprint,
+      source: row.source,
+      place: row.place,
+      message: row.message,
+      stack: row.stack,
+      appVersion: row.app_version,
+      times: Number(row.times),
+      lastSeenAt: new Date(Number(row.last_seen_ms)).toISOString(),
+    })),
     platformTotals: {
       tenants: Number((tenantCountRow as any)?.count || 0),
       users: Number((userCountRow as any)?.count || 0),

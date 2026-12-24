@@ -25,16 +25,10 @@ export async function GET(req: Request) {
     const todayStart = bounds.start;
     const todayEnd = bounds.end;
     const yesterdayStart = new Date(todayStart.getTime() - 24 * 60 * 60 * 1000);
-    const floorDateStr = new Date(
-      yesterdayStart.getTime() - 24 * 60 * 60 * 1000,
-    )
-      .toISOString()
-      .slice(0, 10);
-
     const [salesRows, products] = await Promise.all([
       db("sales")
         .where("tenant_id", tenantId)
-        .whereRaw("substr(COALESCE(date, created_at), 1, 10) >= ?", [floorDateStr])
+        .where("date", ">=", yesterdayStart.toISOString())
         .select("total_amount_pesewas", "status", "details", "date", "created_at"),
       db("v_product_catalog")
         .where("tenant_id", tenantId)

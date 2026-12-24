@@ -106,6 +106,17 @@ describe("sales waiting on the phone", async () => {
     expect(await waiting()).toEqual({ "sale-1": "pending" });
   });
 
+  it("are counted for the store, also when someone else made them", async () => {
+    const db = await ensureDbReady();
+    expect(store.getWaitingUploads(db, ama.tenantId)).toEqual({ waiting: 0, waitingMinutes: 0 });
+    await queueSale(ama, "sale-1");
+    vi.useFakeTimers({ now: Date.now() + 3 * 60 * 60 * 1000 + 1000, toFake: ["Date"] });
+    await queueSale(kofi, "sale-2");
+    expect(store.getWaitingUploads(db, ama.tenantId)).toEqual({ waiting: 2, waitingMinutes: 180 });
+    expect(store.getWaitingUploads(db, "store-2").waiting).toBe(0);
+    vi.useRealTimers();
+  });
+
   it("are not uploaded in another person's name or to another store", async () => {
     await queueSale(ama, "sale-1");
     const kofiEngine = engineFor(kofi);

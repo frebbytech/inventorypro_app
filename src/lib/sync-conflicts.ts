@@ -20,6 +20,7 @@ import type {
   SyncConflictStockPreviewItem,
 } from "@/types/sync-conflicts";
 import { generateId } from "@/utils/generator";
+import { alertStoreAdmins } from "@/lib/security-alerts";
 
 export function parseConflictPayload(raw: unknown): Record<string, any> {
   if (!raw) return {};
@@ -646,6 +647,15 @@ export async function upsertReportedSyncConflict(input: {
     .first("id", "status");
 
   const finalStatus = String(created?.status || "open") as SyncConflictStatus;
+  if (created?.id === id && input.entityType === "sale") {
+    await alertStoreAdmins({
+      tenantId: input.tenantId,
+      title: "A sale from a phone could not be saved",
+      message: `The store did not accept a sale: ${input.conflictReason.trim() || "no reason given"}. Open Settings on the website, or Sync Queue & Conflicts in the phone app, to apply or discard it.`,
+      subjectId: id,
+      about: "sync_conflict",
+    });
+  }
   return {
     id: String(created?.id || id),
     clientMutationId,

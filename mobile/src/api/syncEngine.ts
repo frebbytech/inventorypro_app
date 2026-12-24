@@ -11,6 +11,7 @@ import {
   clearFailedOutboxItems,
   exportLocalDataForMerge,
   getOutboxCounts,
+  getWaitingUploads,
   getOutboxItemById,
   getSyncMetaValue,
   listAllOutboxItems,
@@ -785,9 +786,14 @@ export class SyncEngine {
    */
   private async applyNextDeltaPage(): Promise<boolean> {
     const accessToken = this.getAccessToken() ?? undefined;
+    const owner = this.getOwner();
+    const uploads = owner
+      ? getWaitingUploads(await ensureDbReady(), owner.tenantId)
+      : undefined;
     const delta = await this.httpClient.syncDelta(
       this.state.lastCursor,
       accessToken,
+      uploads,
     );
     if (delta.resetRequired) {
       await this.bootstrapAndHydrate();

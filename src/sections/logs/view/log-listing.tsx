@@ -4,42 +4,30 @@ import LogTable from "../logs-tables";
 import { Heading } from "@/components/ui/heading";
 import { Separator } from "@/components/ui/separator";
 import { searchParamsCache } from "@/lib/searchparams";
-import { getAllLogs } from "@/constants/mock-api";
+import { loadList } from "@/lib/lists";
+import { getCurrentUser } from "@/actions/_actions";
 
-import { AuditLogView } from "@/types/globals";
 import { Suspense } from "react";
 import TableSkeleton from "@/components/custom/skeleton/TableSkeleton";
 // import type { SearchParams } from "nuqs/server";
 
 export default async function LogListingPage() {
   // Showcasing the use of search params cache in nested RSCs
-  const page = searchParamsCache.get("page");
-  const search = searchParamsCache.get("q");
-  const pageLimit = searchParamsCache.get("limit");
-    const categories = searchParamsCache.get("categories");
-
-  const filters = {
-    page,
-    limit: pageLimit,
-    ...(search && { search }),
-    ...(categories && { categories }),
-  };
-  
-
-  const details = await getAllLogs();
-  const logs = await details.getPaginated(filters);
-  const totalLogs = logs.total_records;
-  const filteredLogs: AuditLogView[] = logs.records || [];
+  const { records, total_records: total } = await loadList(
+    "logs",
+    await getCurrentUser(),
+    searchParamsCache.all(),
+  );
 
   return (
     <PageContainer>
       <div className="space-y-6">
         <Heading
-          title={`Activity Logs (${totalLogs})`}
+          title={`Activity Logs (${total})`}
           description="Detailed insights into user actions, resources accessed, and activity timestamps."
         />
         <Suspense fallback={<TableSkeleton />}>
-          <LogTable data={filteredLogs} totalData={totalLogs} />
+          <LogTable data={records} totalData={total} />
         </Suspense>
       </div>
     </PageContainer>

@@ -15,5 +15,5 @@ export default async function Page({ searchParams }: pageProps) {
   const params = await searchParams;
   searchParamsCache.parse(params);
  
-  return <SummaryListingPage searchParams={params} />;
+  return <SummaryListingPage />;
 }

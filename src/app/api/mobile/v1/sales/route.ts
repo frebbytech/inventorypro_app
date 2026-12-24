@@ -12,15 +12,16 @@ import {
   getTenantStoreProfile,
   normalizeUtcTimestamp,
   parseTzOffsetMinutes,
-  parseUtcTimestamp,
   withMobileAuth,
 } from "@/lib/mobile-api";
-import { dispatchExpoPushNotifications } from "@/lib/pushNotifications";
+import { queueMessages } from "@/lib/outbox";
 import { notifyAdminsOfMemberSale } from "@/lib/member-sale-alerts";
 import { readPhoneSale, recordSale } from "@/lib/record-sale";
 import { generateId } from "@/utils/generator";
 import { parseSaleDetails } from "@/lib/sale-details";
 import { getStorePermissions } from "@/lib/store-permissions";
+import { isRefundedSql } from "@/lib/sales-report";
+import { alertAboutFailedSale } from "@/lib/failed-sales";
 
 export const dynamic = "force-dynamic";
 
@@ -40,7 +41,6 @@ export async function GET(req: Request) {
     );
 
     const startIso = getDateRangeStartIso(dateRange, tzOffsetMinutes);
-    const startMs = startIso ? new Date(startIso).getTime() : null;
 
     let query = db("sales as s")
       .leftJoin("customers as c", "s.customer_id", "c.id")
@@ -52,31 +52,29 @@ export async function GET(req: Request) {
         "c.phonenumber as customer_phone",
         "u.username as cashier_name",
       )
-      .orderByRaw("REPLACE(substr(COALESCE(s.date, s.created_at), 1, 19), ' ', 'T') DESC")
+      .orderBy("s.date", "desc")
       .limit(250);
 
-    if (startMs !== null) {
-      const floorDate = new Date(startMs - 24 * 60 * 60 * 1000)
-        .toISOString()
-        .slice(0, 10);
-      query = query.whereRaw(
-        "substr(COALESCE(s.date, s.created_at), 1, 10) >= ?",
-        [floorDate],
-      );
-    }
+    if (startIso) query = query.where("s.date", ">=", startIso);
     if (paymentMode && paymentMode !== "all") {
       query = query.where("s.payment_mode", paymentMode);
     }
 
-    const rawSalesRows = await query;
-    const salesRows =
-      startMs !== null
-        ? rawSalesRows.filter((s: any) => {
-            const parsed = parseUtcTimestamp(s.date || s.created_at);
-            return parsed ? parsed.getTime() >= startMs : false;
-          })
-        : rawSalesRows;
+    if (statusFilter === "refunded") {
+      query = query.whereRaw(isRefundedSql("s"));
+    } else if (statusFilter !== "all") {
+      query = query.where("s.status", statusFilter).whereRaw(`NOT ${isRefundedSql("s")}`);
+    }
+    if (q) {
+      const pattern = `%${q.replace(/[\\%_]/g, "\\$&")}%`;
+      query = query.where((any) => {
+        for (const column of ["s.receipt_number", "c.name", "u.username"]) {
+          any.orWhereRaw("?? LIKE ? ESCAPE '\\'", [column, pattern]);
+        }
+      });
+    }
 
+    const salesRows = await query;
     const saleIds = salesRows.map((s: any) => s.id);
     const itemCounts = new Map<string, number>();
     if (saleIds.length > 0) {
@@ -90,8 +88,7 @@ export async function GET(req: Request) {
       }
     }
 
-    const mapped = salesRows
-      .map((s: any) => {
+    const mapped = salesRows.map((s: any) => {
         const details = parseSaleDetails(s.details);
         const isRefunded = s.status === "failed" || Boolean(details.refunded);
         const status = (isRefunded ? "refunded" : s.status || "completed") as
@@ -120,17 +117,6 @@ export async function GET(req: Request) {
           status,
           itemCount: itemCounts.get(String(s.id)) ?? 0,
         };
-      })
-      .filter((item) => {
-        if (statusFilter !== "all" && item.status !== statusFilter) return false;
-        if (q) {
-          return (
-            item.receiptNo.toLowerCase().includes(q) ||
-            item.customerName.toLowerCase().includes(q) ||
-            item.cashierName.toLowerCase().includes(q)
-          );
-        }
-        return true;
       });
 
     return NextResponse.json(mapped);
@@ -238,10 +224,7 @@ export async function POST(req: Request) {
           }
         }
         if (pushItems.length > 0) {
-          void dispatchExpoPushNotifications({
-            tenantId,
-            items: pushItems,
-          }).catch(() => {});
+          await queueMessages([{ tenantId, channel: "push", content: { items: pushItems } }]);
         }
 
         const totalUnitsSold = sale.products.reduce(
@@ -275,6 +258,9 @@ export async function POST(req: Request) {
           body: receipt,
         };
       },
+    }).catch(async (error) => {
+      await alertAboutFailedSale(tenantId, error);
+      throw error;
     });
 
     // The stored answer is only a summary if the server stopped right after saving.

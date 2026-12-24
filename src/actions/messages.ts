@@ -1,6 +1,5 @@
 "use server";
 
-import { after } from "next/server";
 import db from "@/db/knex";
 import {
   BroadcastMessage,
@@ -15,13 +14,17 @@ import { getCurrentUser } from "./_actions";
 import { checkRole } from "@/utils/roles";
 import { createActivityLog } from "@/lib/activity-log";
 import { getSettings } from "./settings";
-import { sendBulkEmail } from "@/lib/email";
-import { sendBulkSms } from "@/lib/sms";
+import { queueMessages } from "@/lib/outbox";
 import { getApiSettings } from "./api-settings";
 import { DEFAULT_TENANT_ID } from "@/lib/tenant";
-import { runWithAuthContext, type RequestSessionContext } from "@/lib/request-context";
 import { emitSyncEvent } from "@/lib/sync-bus";
-import { dispatchExpoPushNotifications } from "@/lib/pushNotifications";
+
+/** One message to the SMS or push service can have up to 100 recipients. */
+function inGroups<T>(items: T[]): T[][] {
+  return Array.from({ length: Math.ceil(items.length / 100) }, (_, index) =>
+    items.slice(index * 100, (index + 1) * 100),
+  );
+}
 
 /**
  * Fetch all eligible recipients for a given group within the current workspace
@@ -141,7 +144,8 @@ export async function getBroadcastHistory(): Promise<
     const history = await db("broadcast_messages")
       .where("tenant_id", tenantId)
       .select("*")
-      .orderBy("created_at", "desc");
+      .orderBy("created_at", "desc")
+      .limit(200);
 
     return Result.ok(history);
   } catch (error: any) {
@@ -252,19 +256,6 @@ export async function sendBroadcastMessage(
         ? `${currentUser.firstname} ${currentUser.lastname}`
         : currentUser.username || "System Admin";
 
-    const sessionSnapshot: RequestSessionContext = {
-      id: currentUser.id,
-      tenant_id: tenantId,
-      tenant_name: currentUser.tenant_name,
-      tenant_slug: currentUser.tenant_slug,
-      username: currentUser.username,
-      email: currentUser.email,
-      firstname: currentUser.firstname,
-      lastname: currentUser.lastname,
-      role: currentUser.role as "admin" | "member",
-      phonenumber: currentUser.phonenumber,
-    };
-
     await db("broadcast_messages").insert({
       id: broadcastId,
       tenant_id: tenantId,
@@ -288,151 +279,88 @@ export async function sendBroadcastMessage(
       actorUserId: currentUser.id,
     });
 
-    const dispatchWork = async () => {
-      await runWithAuthContext(sessionSnapshot, async () => {
-        let deliveredCount = 0;
-        let failedCount = 0;
-        const failures: { id: string; error: string }[] = [];
-
-        try {
-          if (channel === "in_app") {
-            const notificationRows = eligibleRecipients.map((employee) => ({
-              id: generateId(),
-              tenant_id: tenantId,
-              user_id: employee.id,
-              type: "employee",
-              title: subject || "New Admin Broadcast",
-              message: content,
-              is_read: false,
-              reference_type: "broadcast",
-              reference_id: broadcastId,
-              created_at: new Date(),
-            }));
-            await db("notifications").insert(notificationRows);
-            deliveredCount = eligibleRecipients.length;
-            await emitSyncEvent({
-              tenantId,
-              entityType: "notification",
-              entityId: broadcastId,
-              action: "refresh",
-              actorUserId: sessionSnapshot.id,
-            });
-            void dispatchExpoPushNotifications({
-              tenantId,
-              items: notificationRows.map((row) => ({
-                userId: row.user_id,
-                title: row.title,
-                body: row.message,
-                data: {
-                  notificationId: row.id,
-                  type: row.type,
-                  referenceType: row.reference_type,
-                  referenceId: row.reference_id,
-                },
-              })),
-            }).catch(() => {});
-          } else if (channel === "email") {
-            const emailById = new Map(
-              eligibleRecipients.map((r) => [r.email as string, r.id]),
-            );
-            const emails = eligibleRecipients.map((r) => r.email as string);
-            const bulkRes = await sendBulkEmail(emails, subject as string, {
-              text: content,
-            });
-            for (const r of bulkRes.results) {
-              const id = emailById.get(r.to) ?? r.to;
-              if (r.success) deliveredCount++;
-              else {
-                failedCount++;
-                failures.push({ id, error: r.error || "Unknown email error" });
-              }
-            }
-          } else if (channel === "sms") {
-            const phones = eligibleRecipients
-              .map((r) => r.phonenumber)
-              .filter((p): p is string => Boolean(p));
-            const smsRes = await sendBulkSms(
-              phones,
-              content,
-              apiSettings.data?.arkessel_sender_id || "InvPro",
-            );
-            if (smsRes.success) {
-              deliveredCount = eligibleRecipients.length;
-            } else {
-              failedCount = eligibleRecipients.length;
-              failures.push({
-                id: "batch",
-                error: smsRes.error || "Unknown SMS provider error",
-              });
-            }
-          }
-
-          const status =
-            deliveredCount === 0
-              ? "failed"
-              : failedCount > 0
-                ? "partial"
-                : "sent";
-
-          await db("broadcast_messages")
-            .where({ id: broadcastId, tenant_id: tenantId })
-            .update({ status, updated_at: new Date() });
-
-          await createActivityLog({
-            activity_type: "broadcast_sent",
-            title: `Sent ${channel.toUpperCase()} broadcast to ${recipientGroup}`,
-            description: `Subject: "${subject || "N/A"}" • Delivered to ${deliveredCount}/${eligibleRecipients.length} recipients`,
-            metadata: {
-              broadcast_id: broadcastId,
-              channel,
-              recipient_group: recipientGroup,
-              deliveredCount,
-              failedCount,
-              failures: failures.slice(0, 20),
-            },
-          }).catch(() => {});
-
-          await emitSyncEvent({
-            tenantId,
-            entityType: "message",
-            entityId: broadcastId,
-            action: "upsert",
-            payload: { status },
-            actorUserId: sessionSnapshot.id,
-          });
-        } catch (err: any) {
-          console.error(
-            `Broadcast ${broadcastId} dispatch failed in after():`,
-            err,
-          );
-          await db("broadcast_messages")
-            .where({ id: broadcastId, tenant_id: tenantId })
-            .update({ status: "failed", updated_at: new Date() })
-            .catch(() => {});
-          await emitSyncEvent({
-            tenantId,
-            entityType: "message",
-            entityId: broadcastId,
-            action: "upsert",
-            payload: { status: "failed" },
-            actorUserId: sessionSnapshot.id,
-          });
-        }
-
-        try {
-          revalidatePath("/admin/messages");
-          revalidatePath("/admin/settings");
-        } catch {
-          // Ignore when invoked outside Next.js render context (e.g. mobile API route)
-        }
+    if (channel === "in_app") {
+      const notifications = eligibleRecipients.map((employee) => ({
+        id: generateId(),
+        tenant_id: tenantId,
+        user_id: employee.id,
+        type: "employee",
+        title: subject || "New Admin Broadcast",
+        message: content,
+        is_read: false,
+        reference_type: "broadcast",
+        reference_id: broadcastId,
+        created_at: new Date(),
+      }));
+      await db.batchInsert("notifications", notifications, 100);
+      await emitSyncEvent({
+        tenantId,
+        entityType: "notification",
+        entityId: broadcastId,
+        action: "refresh",
+        actorUserId: currentUser.id,
       });
-    };
+      await queueMessages(
+        inGroups(notifications).map((group) => ({
+          tenantId,
+          channel: "push",
+          content: {
+            items: group.map((notification) => ({
+              userId: notification.user_id,
+              title: notification.title,
+              body: notification.message,
+              data: {
+                notificationId: notification.id,
+                type: notification.type,
+                referenceType: notification.reference_type,
+                referenceId: notification.reference_id,
+              },
+            })),
+          },
+        })),
+      );
+      // They are in everyone's list now. The push is only a reminder.
+      await db("broadcast_messages")
+        .where({ id: broadcastId, tenant_id: tenantId })
+        .update({ status: "sent" });
+    } else if (channel === "email") {
+      const addresses = new Set(eligibleRecipients.map((r) => String(r.email).trim()));
+      await queueMessages(
+        [...addresses].map((to) => ({
+          tenantId,
+          broadcastId,
+          channel: "email",
+          content: { to, subject: subject as string, text: content },
+        })),
+      );
+    } else {
+      const phones = new Set(eligibleRecipients.map((r) => String(r.phonenumber).trim()));
+      await queueMessages(
+        inGroups([...phones]).map((to) => ({
+          tenantId,
+          broadcastId,
+          channel: "sms",
+          content: {
+            to,
+            message: content,
+            senderId: apiSettings.data?.arkessel_sender_id || "InvPro",
+          },
+        })),
+      );
+    }
+
+    await createActivityLog({
+      activity_type: "broadcast_sent",
+      title: `Sent ${channel.toUpperCase()} broadcast to ${recipientGroup}`,
+      description: `Subject: "${subject || "N/A"}" • ${eligibleRecipients.length} recipients`,
+      metadata: { broadcast_id: broadcastId, channel, recipient_group: recipientGroup },
+    }).catch(() => {});
 
     try {
-      after(dispatchWork);
+      revalidatePath("/admin/messages");
+      revalidatePath("/admin/settings");
     } catch {
-      // Fallback for non-Next.js request execution (e.g. direct API route invocation without after support)
-      void dispatchWork();
+      // The phone's request has no page to load again.
     }
 
     return Result.ok({
