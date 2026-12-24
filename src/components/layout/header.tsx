@@ -35,10 +35,10 @@ export default async function Header() {
   const canQuickAdd = isAdmin;
 
   const quickAddOptions = [
-    { label: "Customer", href: "/customer", icon: UserPlus },
-    { label: "Product", href: "/products", icon: PackagePlus },
-    { label: "Supplier", href: "/supplier", icon: Truck },
-    { label: "Employee", href: "/employee/new", icon: ShieldAlert },
+    { label: "Customer", href: "/admin/customer", icon: UserPlus },
+    { label: "Product", href: "/admin/product", icon: PackagePlus },
+    { label: "Supplier", href: "/admin/supplier", icon: Truck },
+    { label: "Employee", href: "/admin/employee/new", icon: ShieldAlert },
   ];
 
   return (
