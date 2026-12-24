@@ -245,7 +245,7 @@ export default function DailyReportsScreen() {
       <Card>
         <CardContent style={{ paddingTop: spacing.md, gap: spacing.sm + 2 }}>
           <View style={styles.dateStepperRow}>
-            <Pressable
+            <Pressable accessibilityLabel="Previous day" accessibilityRole="button"
               onPress={() =>
                 setSelectedDate((prev) => shiftDateString(prev, -1))
               }
@@ -262,7 +262,7 @@ export default function DailyReportsScreen() {
             </Pressable>
 
             <View style={styles.dateCenter}>
-              <Calendar size={15} color={colors.primary} />
+              <Calendar size={15} color={colors.primaryText} />
               <Text
                 style={[
                   typography.bodySemibold,
@@ -274,7 +274,7 @@ export default function DailyReportsScreen() {
               </Text>
             </View>
 
-            <Pressable
+            <Pressable accessibilityLabel="Next day" accessibilityRole="button"
               disabled={selectedDate >= todayStr}
               onPress={() =>
                 setSelectedDate((prev) => {
@@ -300,7 +300,7 @@ export default function DailyReportsScreen() {
             {quickDates.map((item) => {
               const active = selectedDate === item.value;
               return (
-                <Pressable
+                <Pressable accessibilityRole="button" accessibilityState={{ selected: active }}
                   key={item.label}
                   onPress={() => setSelectedDate(item.value)}
                   style={[
@@ -319,7 +319,7 @@ export default function DailyReportsScreen() {
                       typography.micro,
                       {
                         fontFamily: fontFamilies.semibold,
-                        color: active ? colors.primary : colors.mutedForeground,
+                        color: active ? colors.primaryText : colors.mutedForeground,
                       },
                     ]}
                   >
@@ -365,7 +365,7 @@ export default function DailyReportsScreen() {
               size="sm"
               style={{ flex: 1 }}
               loading={printing}
-              leftIcon={<Printer size={14} color="#FFFFFF" />}
+              leftIcon={<Printer size={14} color={colors.primaryForeground} />}
               onPress={() => void handlePrintPdf()}
             />
           </View>
@@ -400,7 +400,7 @@ export default function DailyReportsScreen() {
                     typography.titleSm,
                     typography.tabular,
                     {
-                      color: colors.primary,
+                      color: colors.primaryText,
                       fontFamily: fontFamilies.bold,
                       marginTop: spacing.xs,
                     },
@@ -589,7 +589,7 @@ export default function DailyReportsScreen() {
             ) : (
               <View>
                 {report.cashierBreakdown.map((cashier, idx) => (
-                  <Pressable
+                  <Pressable accessibilityRole="button"
                     key={cashier.userId}
                     onPress={() =>
                       router.push({
@@ -612,7 +612,7 @@ export default function DailyReportsScreen() {
                     ]}
                   >
                     <View style={styles.rowIconTitle}>
-                      <UserCheck size={16} color={colors.primary} />
+                      <UserCheck size={16} color={colors.primaryText} />
                       <View>
                         <Text
                           style={[
@@ -633,7 +633,7 @@ export default function DailyReportsScreen() {
                         </Text>
                       </View>
                     </View>
-                    <Text
+                    <Text numberOfLines={1} adjustsFontSizeToFit
                       style={[
                         typography.bodySemibold,
                         typography.tabular,
@@ -664,7 +664,7 @@ export default function DailyReportsScreen() {
             ) : (
               <View>
                 {report.topProducts.map((prod, idx) => (
-                  <Pressable
+                  <Pressable accessibilityRole="button"
                     key={prod.productId}
                     onPress={() =>
                       router.push({
@@ -710,8 +710,8 @@ export default function DailyReportsScreen() {
                       </View>
                     </View>
                     <View style={styles.revenueWrap}>
-                      <Award size={14} color={colors.primary} />
-                      <Text
+                      <Award size={14} color={colors.primaryText} />
+                      <Text numberOfLines={1} adjustsFontSizeToFit
                         style={[
                           typography.bodySemibold,
                           typography.tabular,
@@ -740,8 +740,8 @@ const styles = StyleSheet.create({
     gap: 10,
   },
   stepBtn: {
-    width: 36,
-    height: 36,
+    width: 44,
+    height: 44,
     borderWidth: 1,
     alignItems: "center",
     justifyContent: "center",
@@ -757,7 +757,7 @@ const styles = StyleSheet.create({
   },
   quickChip: {
     flex: 1,
-    height: 32,
+    minHeight: 44,
     borderWidth: 1,
     alignItems: "center",
     justifyContent: "center",

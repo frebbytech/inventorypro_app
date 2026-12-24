@@ -14,7 +14,7 @@
 /coverage
 /playwright-report
 /test-results
-/e2e/.e2e_test.db*
+/e2e/.e2e_*.db*
 
 # next.js
 /.next/
@@ -60,8 +60,8 @@ inventorypro.sqlite3
 certificates
 dist-electron
 
-images/products/*
-!images/products/.gitkeep
+/public/images/products/*
+!/public/images/products/.gitkeep
 # Local Netlify folder
 .netlify
 

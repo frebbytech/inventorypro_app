@@ -1,13 +1,15 @@
 import { nativeTheme } from "electron";
 import { ipcMain, BrowserWindow, IpcMainInvokeEvent } from "electron";
 
+import type { AssertOwnPage } from ".";
 import { IThemePayload } from "../types/theme";
 
-export function registerThemeHandlers(): void {
+export function registerThemeHandlers(assertOwnPage: AssertOwnPage): void {
   // Explicitly type the theme argument
   ipcMain.handle(
     "theme:update",
     (event: IpcMainInvokeEvent, payload: IThemePayload) => {
+      assertOwnPage(event);
       const { theme, accentColor } = payload;
 
       const win = BrowserWindow.fromWebContents(event.sender);
@@ -31,6 +33,7 @@ export function registerThemeHandlers(): void {
   );
 
   ipcMain.handle("theme:toggle-fullscreen", (event: IpcMainInvokeEvent) => {
+    assertOwnPage(event);
     const win = BrowserWindow.fromWebContents(event.sender);
     if (!win) throw new Error("No window associated with this request");
 

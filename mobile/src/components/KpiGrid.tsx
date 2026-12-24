@@ -52,7 +52,7 @@ export function KpiGrid({ kpis }: { kpis: TodayKpiSummary }) {
           <Banknote size={16} color={colors.mutedForeground} />
         </View>
 
-        <Text
+        <Text numberOfLines={1} adjustsFontSizeToFit
           style={[
             typography.titleXl,
             typography.tabular,
@@ -143,7 +143,7 @@ export function KpiGrid({ kpis }: { kpis: TodayKpiSummary }) {
             </Text>
             <Receipt size={15} color={colors.mutedForeground} />
           </View>
-          <Text
+          <Text numberOfLines={1} adjustsFontSizeToFit
             style={[
               typography.titleMd,
               typography.tabular,
@@ -177,7 +177,7 @@ export function KpiGrid({ kpis }: { kpis: TodayKpiSummary }) {
             </Text>
             <Boxes size={15} color={colors.mutedForeground} />
           </View>
-          <Text
+          <Text numberOfLines={1} adjustsFontSizeToFit
             style={[
               typography.titleSm,
               typography.tabular,

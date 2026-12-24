@@ -448,7 +448,7 @@ export default function NewProductScreen() {
             <Card>
               <CardHeader bordered>
                 <View style={styles.cardTitleRow}>
-                  <PackagePlus size={16} color={colors.primary} />
+                  <PackagePlus size={16} color={colors.primaryText} />
                   <CardTitle>Product details</CardTitle>
                 </View>
               </CardHeader>
@@ -463,7 +463,7 @@ export default function NewProductScreen() {
                   >
                     Product Name *
                   </Text>
-                  <Input
+                  <Input accessibilityLabel="Product Name"
                     value={name}
                     onChangeText={setName}
                     placeholder="e.g. Peak Evaporated Milk 170g"
@@ -495,7 +495,7 @@ export default function NewProductScreen() {
                         !customCategory.trim() &&
                         selectedCategory.toLowerCase() === cat.toLowerCase();
                       return (
-                        <Pressable
+                        <Pressable accessibilityRole="button" accessibilityState={{ selected: active }}
                           key={cat}
                           onPress={() => {
                             setSelectedCategory(cat);
@@ -522,7 +522,7 @@ export default function NewProductScreen() {
                                   ? fontFamilies.semibold
                                   : fontFamilies.medium,
                                 color: active
-                                  ? colors.primary
+                                  ? colors.primaryText
                                   : colors.mutedForeground,
                               },
                             ]}
@@ -553,18 +553,18 @@ export default function NewProductScreen() {
                     >
                       Barcode / SKU
                     </Text>
-                    <Pressable onPress={handleGenerateBarcode} hitSlop={8}>
+                    <Pressable accessibilityRole="button" onPress={handleGenerateBarcode} hitSlop={14}>
                       <Text
                         style={[
                           typography.caption,
-                          { color: colors.primary, fontFamily: fontFamilies.semibold },
+                          { color: colors.primaryText, fontFamily: fontFamilies.semibold },
                         ]}
                       >
                         Generate SKU
                       </Text>
                     </Pressable>
                   </View>
-                  <Input
+                  <Input accessibilityLabel="Barcode / SKU"
                     value={barcode}
                     onChangeText={setBarcode}
                     placeholder="Scan or enter EAN / UPC / Code 128"
@@ -584,7 +584,7 @@ export default function NewProductScreen() {
                     >
                       Cost Price (GHS)
                     </Text>
-                    <Input
+                    <Input accessibilityLabel="Cost Price (GHS)"
                       value={costPriceText}
                       onChangeText={setCostPriceText}
                       placeholder="0.00"
@@ -601,7 +601,7 @@ export default function NewProductScreen() {
                     >
                       Selling Price (GHS) *
                     </Text>
-                    <Input
+                    <Input accessibilityLabel="Selling Price (GHS)"
                       value={unitPriceText}
                       onChangeText={setUnitPriceText}
                       placeholder="0.00"
@@ -653,7 +653,7 @@ export default function NewProductScreen() {
                     >
                       Opening Stock
                     </Text>
-                    <Input
+                    <Input accessibilityLabel="Opening Stock"
                       value={stockText}
                       onChangeText={setStockText}
                       placeholder="0"
@@ -670,7 +670,7 @@ export default function NewProductScreen() {
                     >
                       Low Stock Alert
                     </Text>
-                    <Input
+                    <Input accessibilityLabel="Low Stock Alert"
                       value={thresholdText}
                       onChangeText={setThresholdText}
                       placeholder="5"
@@ -689,7 +689,7 @@ export default function NewProductScreen() {
                     Catalog Status
                   </Text>
                   <View style={styles.rowTwoCol}>
-                    <Pressable
+                    <Pressable accessibilityRole="button" accessibilityState={{ selected: isActive }}
                       onPress={() => setIsActive(true)}
                       style={[
                         styles.statusBtn,
@@ -705,14 +705,14 @@ export default function NewProductScreen() {
                           typography.caption,
                           {
                             fontFamily: fontFamilies.semibold,
-                            color: isActive ? colors.primary : colors.mutedForeground,
+                            color: isActive ? colors.primaryText : colors.mutedForeground,
                           },
                         ]}
                       >
                         Active (Sellable)
                       </Text>
                     </Pressable>
-                    <Pressable
+                    <Pressable accessibilityRole="button" accessibilityState={{ selected: !isActive }}
                       onPress={() => setIsActive(false)}
                       style={[
                         styles.statusBtn,
@@ -728,7 +728,7 @@ export default function NewProductScreen() {
                           typography.caption,
                           {
                             fontFamily: fontFamilies.semibold,
-                            color: !isActive ? colors.primary : colors.mutedForeground,
+                            color: !isActive ? colors.primaryText : colors.mutedForeground,
                           },
                         ]}
                       >
@@ -747,13 +747,13 @@ export default function NewProductScreen() {
                   >
                     Description / Notes
                   </Text>
-                  <Input
+                  <Input accessibilityLabel="Description / Notes"
                     value={description}
                     onChangeText={setDescription}
                     placeholder="Pack size, supplier notes, or shelf location..."
                     multiline
                     numberOfLines={3}
-                    containerStyle={{ height: 84, alignItems: "flex-start", paddingVertical: 10 }}
+                    containerStyle={{ minHeight: 84, alignItems: "flex-start", paddingVertical: 10 }}
                     style={{ textAlignVertical: "top" }}
                   />
                 </View>
@@ -768,7 +768,7 @@ export default function NewProductScreen() {
                   }
                   size="lg"
                   loading={manualSaving}
-                  leftIcon={<PackagePlus size={17} color="#FFFFFF" />}
+                  leftIcon={<PackagePlus size={17} color={colors.primaryForeground} />}
                   onPress={() => void handleSaveManual()}
                 />
               </CardFooter>
@@ -838,7 +838,7 @@ export default function NewProductScreen() {
             <Card>
               <CardHeader bordered>
                 <View style={styles.cardTitleRow}>
-                  <FileSpreadsheet size={16} color={colors.primary} />
+                  <FileSpreadsheet size={16} color={colors.primaryText} />
                   <CardTitle>Upload Excel or CSV</CardTitle>
                 </View>
               </CardHeader>
@@ -855,7 +855,7 @@ export default function NewProductScreen() {
                     },
                   ]}
                 >
-                  <Upload size={26} color={colors.primary} />
+                  <Upload size={26} color={colors.primaryText} />
                   <Text
                     style={[
                       typography.bodySemibold,
@@ -878,7 +878,7 @@ export default function NewProductScreen() {
                     title="Choose Excel or CSV File"
                     size="lg"
                     loading={pickingFile}
-                    leftIcon={<Upload size={16} color="#FFFFFF" />}
+                    leftIcon={<Upload size={16} color={colors.primaryForeground} />}
                     onPress={() => void handlePickSpreadsheet()}
                     style={{ alignSelf: "stretch", marginTop: 4 }}
                   />
@@ -919,7 +919,7 @@ export default function NewProductScreen() {
                       autoCapitalize="none"
                       autoCorrect={false}
                       containerStyle={{
-                        height: 138,
+                        minHeight: 138,
                         alignItems: "flex-start",
                         paddingVertical: 10,
                       }}
@@ -968,11 +968,11 @@ export default function NewProductScreen() {
                         },
                       ]}
                     >
-                      <Layers size={15} color={colors.primary} />
+                      <Layers size={15} color={colors.primaryText} />
                       <Text
                         style={[
                           typography.caption,
-                          { color: colors.primary, flex: 1 },
+                          { color: colors.primaryText, flex: 1 },
                         ]}
                       >
                         Auto-creating {parsedImport.newCategoryNames.length}{" "}
@@ -1026,9 +1026,9 @@ export default function NewProductScreen() {
                           {row.input.barcode ? ` · ${row.input.barcode}` : ""}
                         </Text>
                       </View>
-                      <Pressable
+                      <Pressable accessibilityRole="button"
                         onPress={() => handleRemoveImportRow(row.localId)}
-                        hitSlop={8}
+                        hitSlop={14}
                         accessibilityLabel={`Remove ${row.input.name}`}
                       >
                         <Trash2 size={16} color={colors.dangerText} />
@@ -1044,7 +1044,7 @@ export default function NewProductScreen() {
                     }`}
                     size="lg"
                     loading={importing}
-                    leftIcon={<PackagePlus size={17} color="#FFFFFF" />}
+                    leftIcon={<PackagePlus size={17} color={colors.primaryForeground} />}
                     onPress={() => void handleConfirmBulkImport()}
                   />
                 </CardFooter>
@@ -1070,6 +1070,8 @@ const styles = StyleSheet.create({
     gap: 8,
   },
   chip: {
+    minHeight: 44,
+    justifyContent: "center",
     borderWidth: 1,
   },
   labelWithAction: {
@@ -1088,7 +1090,7 @@ const styles = StyleSheet.create({
   },
   statusBtn: {
     flex: 1,
-    height: 40,
+    minHeight: 44,
     borderWidth: 1,
     alignItems: "center",
     justifyContent: "center",

@@ -257,7 +257,7 @@ export default function SuppliersDirectoryScreen() {
               leftIcon={<Search size={18} color={colors.mutedForeground} />}
               rightSlot={
                 query.length > 0 ? (
-                  <Pressable onPress={() => setQuery("")} hitSlop={8}>
+                  <Pressable accessibilityRole="button" accessibilityLabel="Clear search" onPress={() => setQuery("")} hitSlop={14}>
                     <X size={16} color={colors.mutedForeground} />
                   </Pressable>
                 ) : null
@@ -266,7 +266,7 @@ export default function SuppliersDirectoryScreen() {
           </View>
           <Button
             title="Add"
-            leftIcon={<Plus size={16} color="#FFFFFF" />}
+            leftIcon={<Plus size={16} color={colors.primaryForeground} />}
             onPress={openCreateModal}
           />
         </View>
@@ -284,7 +284,7 @@ export default function SuppliersDirectoryScreen() {
           ]}
         >
           <View style={styles.summaryItem}>
-            <Truck size={15} color={colors.primary} />
+            <Truck size={15} color={colors.primaryText} />
             <Text
               style={[
                 typography.caption,
@@ -358,7 +358,7 @@ export default function SuppliersDirectoryScreen() {
           }
           renderItem={({ item }) => (
             <Card>
-              <Pressable
+              <Pressable accessibilityRole="button"
                 onPress={() =>
                   router.push({
                     pathname: "/supplier/[id]",
@@ -389,7 +389,7 @@ export default function SuppliersDirectoryScreen() {
                       <Building2
                         size={18}
                         color={
-                          item.isActive ? colors.primary : colors.mutedForeground
+                          item.isActive ? colors.primaryText : colors.mutedForeground
                         }
                       />
                     </View>
@@ -543,49 +543,51 @@ export default function SuppliersDirectoryScreen() {
                     </Text>
                   </View>
                 </View>
-
-                <View
+              </Pressable>
+              <View
+                style={[
+                  styles.cardFooterRow,
+                  {
+                    borderTopColor: colors.border,
+                    paddingTop: spacing.sm,
+                    paddingHorizontal: spacing.base,
+                    paddingBottom: spacing.base,
+                  },
+                ]}
+              >
+                <Text
+                  numberOfLines={1}
                   style={[
-                    styles.cardFooterRow,
-                    {
-                      borderTopColor: colors.border,
-                      paddingTop: spacing.sm,
-                    },
+                    typography.micro,
+                    { color: colors.mutedForeground, flex: 1 },
                   ]}
                 >
-                  <Text
-                    numberOfLines={1}
-                    style={[
-                      typography.micro,
-                      { color: colors.mutedForeground, flex: 1 },
-                    ]}
-                  >
-                    {item.lastOrderAt
-                      ? `Last delivery ${formatDateTime(item.lastOrderAt)}`
-                      : `Added ${formatDateTime(item.createdAt)}`}
-                  </Text>
+                  {item.lastOrderAt
+                    ? `Last delivery ${formatDateTime(item.lastOrderAt)}`
+                    : `Added ${formatDateTime(item.createdAt)}`}
+                </Text>
 
-                  <Button
-                    title="Edit"
-                    variant="outline"
-                    size="sm"
-                    leftIcon={<Edit3 size={13} color={colors.foreground} />}
-                    onPress={() => openEditModal(item)}
-                  />
-                  <Button
-                    title={item.isActive ? "Disable" : "Enable"}
-                    variant={item.isActive ? "secondary" : "default"}
-                    size="sm"
-                    leftIcon={
-                      <Power
-                        size={13}
-                        color={item.isActive ? colors.foreground : "#FFFFFF"}
-                      />
-                    }
-                    onPress={() => void handleToggleActive(item)}
-                  />
-                </View>
-              </Pressable>
+                <Button
+                  title="Edit"
+                  accessibilityLabel={`Edit ${item.companyName}`}
+                  variant="outline"
+                  size="sm"
+                  leftIcon={<Edit3 size={13} color={colors.foreground} />}
+                  onPress={() => openEditModal(item)}
+                />
+                <Button
+                  title={item.isActive ? "Disable" : "Enable"}
+                  variant={item.isActive ? "secondary" : "default"}
+                  size="sm"
+                  leftIcon={
+                    <Power
+                      size={13}
+                      color={item.isActive ? colors.foreground : colors.primaryForeground}
+                    />
+                  }
+                  onPress={() => void handleToggleActive(item)}
+                />
+              </View>
             </Card>
           )}
           ListEmptyComponent={
@@ -609,7 +611,7 @@ export default function SuppliersDirectoryScreen() {
                   <Button
                     title="Add Supplier"
                     size="sm"
-                    leftIcon={<Plus size={14} color="#FFFFFF" />}
+                    leftIcon={<Plus size={14} color={colors.primaryForeground} />}
                     onPress={openCreateModal}
                   />
                 )
@@ -649,7 +651,7 @@ export default function SuppliersDirectoryScreen() {
                 <Text style={[typography.titleSm, { color: colors.foreground }]}>
                   {editingSupplier ? "Edit Supplier" : "New Supplier"}
                 </Text>
-                <Pressable onPress={() => setModalOpen(false)} hitSlop={8}>
+                <Pressable accessibilityRole="button" accessibilityLabel="Close" onPress={() => setModalOpen(false)} hitSlop={12}>
                   <X size={20} color={colors.mutedForeground} />
                 </Pressable>
               </View>
@@ -687,7 +689,7 @@ export default function SuppliersDirectoryScreen() {
                 >
                   Company Name *
                 </Text>
-                <Input
+                <Input accessibilityLabel="Company Name"
                   value={companyInput}
                   onChangeText={setCompanyInput}
                   placeholder="e.g. Nestle Ghana Distributors"
@@ -705,7 +707,7 @@ export default function SuppliersDirectoryScreen() {
                 >
                   Contact Person *
                 </Text>
-                <Input
+                <Input accessibilityLabel="Contact Person"
                   value={contactInput}
                   onChangeText={setContactInput}
                   placeholder="e.g. Yaw Mensah"
@@ -722,7 +724,7 @@ export default function SuppliersDirectoryScreen() {
                 >
                   Phone Number
                 </Text>
-                <Input
+                <Input accessibilityLabel="Phone Number"
                   value={phoneInput}
                   onChangeText={setPhoneInput}
                   placeholder="+233 24 000 0000"
@@ -739,7 +741,7 @@ export default function SuppliersDirectoryScreen() {
                 >
                   Email Address
                 </Text>
-                <Input
+                <Input accessibilityLabel="Email Address"
                   value={emailInput}
                   onChangeText={setEmailInput}
                   placeholder="orders@supplier.com"
@@ -757,14 +759,14 @@ export default function SuppliersDirectoryScreen() {
                 >
                   Address
                 </Text>
-                <Input
+                <Input accessibilityLabel="Address"
                   value={addressInput}
                   onChangeText={setAddressInput}
                   placeholder="Warehouse or office location..."
                   multiline
                   numberOfLines={2}
                   containerStyle={{
-                    height: 68,
+                    minHeight: 68,
                     alignItems: "flex-start",
                     paddingVertical: 10,
                   }}
@@ -782,7 +784,7 @@ export default function SuppliersDirectoryScreen() {
                   Status
                 </Text>
                 <View style={styles.rowTwoCol}>
-                  <Pressable
+                  <Pressable accessibilityRole="button" accessibilityState={{ selected: activeInput }}
                     onPress={() => setActiveInput(true)}
                     style={[
                       styles.statusBtn,
@@ -803,7 +805,7 @@ export default function SuppliersDirectoryScreen() {
                         {
                           fontFamily: fontFamilies.semibold,
                           color: activeInput
-                            ? colors.primary
+                            ? colors.primaryText
                             : colors.mutedForeground,
                         },
                       ]}
@@ -811,7 +813,7 @@ export default function SuppliersDirectoryScreen() {
                       Active
                     </Text>
                   </Pressable>
-                  <Pressable
+                  <Pressable accessibilityRole="button" accessibilityState={{ selected: !activeInput }}
                     onPress={() => setActiveInput(false)}
                     style={[
                       styles.statusBtn,
@@ -962,7 +964,7 @@ const styles = StyleSheet.create({
   },
   statusBtn: {
     flex: 1,
-    height: 40,
+    minHeight: 44,
     borderWidth: 1,
     alignItems: "center",
     justifyContent: "center",

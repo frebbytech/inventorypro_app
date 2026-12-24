@@ -204,7 +204,7 @@ export function TimePickerField({
         <View style={styles.triggerLeft}>
           <Clock
             size={compact ? 14 : 15}
-            color={disabled ? colors.mutedForeground : colors.primary}
+            color={disabled ? colors.mutedForeground : colors.primaryText}
           />
           <Text
             numberOfLines={1}
@@ -242,8 +242,9 @@ export function TimePickerField({
           animationType="fade"
           onRequestClose={() => setOpen(false)}
         >
-          <Pressable style={styles.backdrop} onPress={() => setOpen(false)}>
+          <Pressable accessible={false} style={styles.backdrop} onPress={() => setOpen(false)}>
             <Pressable
+              accessible={false}
               onPress={() => {}}
               style={[
                 styles.modalCard,

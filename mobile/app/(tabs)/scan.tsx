@@ -228,13 +228,13 @@ export default function ScanScreen() {
             {permission.canAskAgain ? (
               <Button
                 title="Allow Camera Access"
-                leftIcon={<Camera size={16} color="#FFFFFF" />}
+                leftIcon={<Camera size={16} color={colors.primaryForeground} />}
                 onPress={() => void requestPermission()}
               />
             ) : (
               <Button
                 title="Open App Settings"
-                leftIcon={<Settings size={16} color="#FFFFFF" />}
+                leftIcon={<Settings size={16} color={colors.primaryForeground} />}
                 onPress={() => void Linking.openSettings()}
               />
             )}
@@ -288,7 +288,7 @@ export default function ScanScreen() {
 
         {/* Camera toolbar */}
         <View style={styles.cameraToolbar}>
-          <Pressable
+          <Pressable accessibilityRole="button" accessibilityState={{ selected: Boolean(torchOn) }}
             onPress={() => setTorchOn((v) => !v)}
             style={({ pressed }) => [
               styles.overlayBtn,
@@ -307,7 +307,7 @@ export default function ScanScreen() {
           </Pressable>
 
           {scannerPaused ? (
-            <Pressable
+            <Pressable accessibilityRole="button"
               onPress={handleResumeScanning}
               style={({ pressed }) => [
                 styles.overlayBtn,
@@ -491,7 +491,7 @@ export default function ScanScreen() {
                   title="Sell Item"
                   style={{ flex: 1 }}
                   disabled={matchedProduct.stockQuantity <= 0}
-                  leftIcon={<ShoppingCart size={15} color="#FFFFFF" />}
+                  leftIcon={<ShoppingCart size={15} color={colors.primaryForeground} />}
                   onPress={() =>
                     router.push({
                       pathname: "/sales/new",
@@ -537,7 +537,7 @@ export default function ScanScreen() {
                   title="Add Product"
                   size="sm"
                   style={{ flex: 1 }}
-                  leftIcon={<PackagePlus size={15} color="#FFFFFF" />}
+                  leftIcon={<PackagePlus size={15} color={colors.primaryForeground} />}
                   onPress={() =>
                     router.push({
                       pathname: "/product/new",
@@ -560,7 +560,7 @@ export default function ScanScreen() {
         <Card>
           <CardHeader bordered>
             <View style={styles.manualHeader}>
-              <Keyboard size={16} color={colors.primary} />
+              <Keyboard size={16} color={colors.primaryText} />
               <CardTitle>Manual barcode entry</CardTitle>
             </View>
           </CardHeader>
@@ -607,7 +607,7 @@ export default function ScanScreen() {
                 </Text>
                 <View style={styles.sampleChips}>
                   {DEMO_SAMPLE_BARCODES.map((sample) => (
-                    <Pressable
+                    <Pressable accessibilityRole="button"
                       key={sample.code}
                       onPress={() => {
                         setManualCode(sample.code);
@@ -713,6 +713,7 @@ const styles = StyleSheet.create({
     alignItems: "center",
   },
   overlayBtn: {
+    minHeight: 44,
     flexDirection: "row",
     alignItems: "center",
     gap: 6,
@@ -772,6 +773,8 @@ const styles = StyleSheet.create({
     gap: 8,
   },
   sampleChip: {
+    minHeight: 44,
+    justifyContent: "center",
     borderWidth: 1,
   },
 });

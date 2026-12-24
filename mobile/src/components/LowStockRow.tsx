@@ -21,7 +21,7 @@ export function LowStockRow({
   const statusColor = isOut ? colors.dangerText : colors.warningText;
 
   return (
-    <Pressable
+    <Pressable accessibilityRole="button"
       onPress={onPress}
       style={({ pressed }) => [
         styles.row,

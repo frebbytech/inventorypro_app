@@ -447,7 +447,7 @@ export default function SupplierDetailScreen() {
               <Building2
                 size={24}
                 color={
-                  supplier.isActive ? colors.primary : colors.mutedForeground
+                  supplier.isActive ? colors.primaryText : colors.mutedForeground
                 }
               />
             </View>
@@ -572,7 +572,7 @@ export default function SupplierDetailScreen() {
               leftIcon={
                 <Power
                   size={14}
-                  color={supplier.isActive ? colors.foreground : "#FFFFFF"}
+                  color={supplier.isActive ? colors.foreground : colors.primaryForeground}
                 />
               }
               onPress={() => void handleToggleActive()}
@@ -580,7 +580,7 @@ export default function SupplierDetailScreen() {
             <Button
               title="Record Delivery"
               size="sm"
-              leftIcon={<Plus size={14} color="#FFFFFF" />}
+              leftIcon={<Plus size={14} color={colors.primaryForeground} />}
               onPress={openRecordDeliveryModal}
             />
           </View>
@@ -693,7 +693,7 @@ export default function SupplierDetailScreen() {
             <Button
               title="Record First Delivery"
               size="sm"
-              leftIcon={<Plus size={14} color="#FFFFFF" />}
+              leftIcon={<Plus size={14} color={colors.primaryForeground} />}
               onPress={openRecordDeliveryModal}
             />
           </View>
@@ -719,7 +719,7 @@ export default function SupplierDetailScreen() {
                 >
                   <View style={styles.txTopRow}>
                     <View style={styles.txTitleGroup}>
-                      <FileText size={15} color={colors.primary} />
+                      <FileText size={15} color={colors.primaryText} />
                       <Text
                         style={[
                           typography.bodySemibold,
@@ -852,7 +852,7 @@ export default function SupplierDetailScreen() {
                 <Text style={[typography.titleSm, { color: colors.foreground }]}>
                   Edit Supplier
                 </Text>
-                <Pressable onPress={() => setEditOpen(false)} hitSlop={8}>
+                <Pressable accessibilityRole="button" accessibilityLabel="Close" onPress={() => setEditOpen(false)} hitSlop={12}>
                   <X size={20} color={colors.mutedForeground} />
                 </Pressable>
               </View>
@@ -890,7 +890,7 @@ export default function SupplierDetailScreen() {
                 >
                   Company Name *
                 </Text>
-                <Input
+                <Input accessibilityLabel="Company Name"
                   value={companyInput}
                   onChangeText={setCompanyInput}
                   placeholder="Company name"
@@ -907,7 +907,7 @@ export default function SupplierDetailScreen() {
                 >
                   Contact Person *
                 </Text>
-                <Input
+                <Input accessibilityLabel="Contact Person"
                   value={contactInput}
                   onChangeText={setContactInput}
                   placeholder="Contact person"
@@ -924,7 +924,7 @@ export default function SupplierDetailScreen() {
                 >
                   Phone Number
                 </Text>
-                <Input
+                <Input accessibilityLabel="Phone Number"
                   value={phoneInput}
                   onChangeText={setPhoneInput}
                   placeholder="+233 ..."
@@ -941,7 +941,7 @@ export default function SupplierDetailScreen() {
                 >
                   Email Address
                 </Text>
-                <Input
+                <Input accessibilityLabel="Email Address"
                   value={emailInput}
                   onChangeText={setEmailInput}
                   placeholder="orders@supplier.com"
@@ -959,14 +959,14 @@ export default function SupplierDetailScreen() {
                 >
                   Address
                 </Text>
-                <Input
+                <Input accessibilityLabel="Address"
                   value={addressInput}
                   onChangeText={setAddressInput}
                   placeholder="Location or warehouse..."
                   multiline
                   numberOfLines={2}
                   containerStyle={{
-                    height: 68,
+                    minHeight: 68,
                     alignItems: "flex-start",
                     paddingVertical: 10,
                   }}
@@ -984,7 +984,7 @@ export default function SupplierDetailScreen() {
                   Status
                 </Text>
                 <View style={styles.rowTwoCol}>
-                  <Pressable
+                  <Pressable accessibilityRole="button" accessibilityState={{ selected: activeInput }}
                     onPress={() => setActiveInput(true)}
                     style={[
                       styles.statusBtn,
@@ -1005,7 +1005,7 @@ export default function SupplierDetailScreen() {
                         {
                           fontFamily: fontFamilies.semibold,
                           color: activeInput
-                            ? colors.primary
+                            ? colors.primaryText
                             : colors.mutedForeground,
                         },
                       ]}
@@ -1013,7 +1013,7 @@ export default function SupplierDetailScreen() {
                       Active
                     </Text>
                   </Pressable>
-                  <Pressable
+                  <Pressable accessibilityRole="button" accessibilityState={{ selected: !activeInput }}
                     onPress={() => setActiveInput(false)}
                     style={[
                       styles.statusBtn,
@@ -1094,7 +1094,7 @@ export default function SupplierDetailScreen() {
                 <Text style={[typography.titleSm, { color: colors.foreground }]}>
                   Record Delivery
                 </Text>
-                <Pressable onPress={() => setTxModalOpen(false)} hitSlop={8}>
+                <Pressable accessibilityRole="button" accessibilityLabel="Close" onPress={() => setTxModalOpen(false)} hitSlop={12}>
                   <X size={20} color={colors.mutedForeground} />
                 </Pressable>
               </View>
@@ -1171,7 +1171,7 @@ export default function SupplierDetailScreen() {
                   {PAYMENT_MODES.map((m) => {
                     const selected = paymentModeInput === m.value;
                     return (
-                      <Pressable
+                      <Pressable accessibilityRole="button" accessibilityState={{ selected: selected }}
                         key={m.value}
                         onPress={() => setPaymentModeInput(m.value)}
                         style={[
@@ -1193,7 +1193,7 @@ export default function SupplierDetailScreen() {
                             {
                               fontFamily: fontFamilies.semibold,
                               color: selected
-                                ? colors.primary
+                                ? colors.primaryText
                                 : colors.mutedForeground,
                             },
                           ]}
@@ -1215,7 +1215,7 @@ export default function SupplierDetailScreen() {
                 >
                   Delivered By
                 </Text>
-                <Input
+                <Input accessibilityLabel="Delivered By"
                   value={deliveredByInput}
                   onChangeText={setDeliveredByInput}
                   placeholder="Driver or dispatcher name"
@@ -1232,14 +1232,14 @@ export default function SupplierDetailScreen() {
                 >
                   Delivery Notes
                 </Text>
-                <Input
+                <Input accessibilityLabel="Delivery Notes"
                   value={notesInput}
                   onChangeText={setNotesInput}
                   placeholder="Waybill number or items received..."
                   multiline
                   numberOfLines={2}
                   containerStyle={{
-                    height: 68,
+                    minHeight: 68,
                     alignItems: "flex-start",
                     paddingVertical: 10,
                   }}
@@ -1296,7 +1296,7 @@ export default function SupplierDetailScreen() {
                 <Text style={[typography.titleSm, { color: colors.foreground }]}>
                   Settle Balance
                 </Text>
-                <Pressable onPress={() => setPayTx(null)} hitSlop={8}>
+                <Pressable accessibilityRole="button" accessibilityLabel="Close" onPress={() => setPayTx(null)} hitSlop={12}>
                   <X size={20} color={colors.mutedForeground} />
                 </Pressable>
               </View>
@@ -1368,7 +1368,7 @@ export default function SupplierDetailScreen() {
                   {PAYMENT_MODES.map((m) => {
                     const selected = payModeInput === m.value;
                     return (
-                      <Pressable
+                      <Pressable accessibilityRole="button" accessibilityState={{ selected: selected }}
                         key={m.value}
                         onPress={() => setPayModeInput(m.value)}
                         style={[
@@ -1390,7 +1390,7 @@ export default function SupplierDetailScreen() {
                             {
                               fontFamily: fontFamilies.semibold,
                               color: selected
-                                ? colors.primary
+                                ? colors.primaryText
                                 : colors.mutedForeground,
                             },
                           ]}
@@ -1412,7 +1412,7 @@ export default function SupplierDetailScreen() {
                 >
                   Payment Note
                 </Text>
-                <Input
+                <Input accessibilityLabel="Payment Note"
                   value={payNotesInput}
                   onChangeText={setPayNotesInput}
                   placeholder="Reference number or receipt note..."
@@ -1536,7 +1536,7 @@ const styles = StyleSheet.create({
   },
   statusBtn: {
     flex: 1,
-    height: 40,
+    minHeight: 44,
     borderWidth: 1,
     alignItems: "center",
     justifyContent: "center",
@@ -1547,7 +1547,7 @@ const styles = StyleSheet.create({
   },
   paymentBtn: {
     flex: 1,
-    height: 38,
+    minHeight: 44,
     borderWidth: 1,
     alignItems: "center",
     justifyContent: "center",

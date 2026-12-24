@@ -387,7 +387,7 @@ export function ToastProvider({ children }: { children: React.ReactNode }) {
                 </Pressable>
               ) : null}
 
-              <Pressable
+              <Pressable accessibilityRole="button"
                 onPress={hide}
                 hitSlop={10}
                 accessibilityLabel="Dismiss notification"
@@ -455,8 +455,8 @@ const styles = StyleSheet.create({
     justifyContent: "center",
   },
   closeBtn: {
-    width: 32,
-    height: 32,
+    width: 44,
+    height: 44,
     alignItems: "center",
     justifyContent: "center",
   },

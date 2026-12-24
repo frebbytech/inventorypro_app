@@ -81,6 +81,37 @@ jobs:
           npm --prefix mobile run config:check
           npm --prefix mobile run deps:check
 
+  browser-tests:
+    name: Browser Tests (Web & Phone App)
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+
+      - name: Set up Node.js
+        uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version: "22"
+          cache: "npm"
+          cache-dependency-path: |
+            package-lock.json
+            mobile/package-lock.json
+
+      - name: Install dependencies
+        run: |
+          npm ci
+          npm ci --prefix mobile
+          npx playwright install --with-deps chromium
+
+      - name: "Web: sign-in, sale, refund, sync conflicts and Super Admin"
+        run: npm run test:e2e -- --trace off
+
+      - name: "Phone: sign-in, sale and offline upload"
+        if: ${{ !cancelled() }}
+        run: npm run test:phone -- --trace off
+
   supply-chain:
     name: Secret & Dependency Scan
     runs-on: ubuntu-latest

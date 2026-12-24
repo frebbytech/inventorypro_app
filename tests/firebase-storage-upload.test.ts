@@ -204,7 +204,7 @@ describe("Firebase Admin Storage Media Upload (/api/upload)", () => {
     expect(localRes.status).toBe(201);
     const localJson = await localRes.json();
     expect(localJson.storageProvider).toBe("local_disk");
-    expect(localJson.downloadURL).toMatch(/^\/images\/products\/.+\.webp$/);
+    expect(localJson.downloadURL).toMatch(/^\/api\/files\/products\/.+\.webp$/);
     if (localJson.fullPath) {
       createdLocalPaths.push(String(localJson.fullPath));
     }

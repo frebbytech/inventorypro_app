@@ -686,7 +686,7 @@ export default function SecurityScreen() {
                   Signed in as @{user?.username ?? "user"}
                 </CardDescription>
               </View>
-              <UserCheck size={18} color={colors.primary} />
+              <UserCheck size={18} color={colors.primaryText} />
             </View>
           </CardHeader>
           <CardContent style={{ paddingTop: spacing.md, gap: spacing.md }}>
@@ -697,7 +697,7 @@ export default function SecurityScreen() {
                 >
                   First Name
                 </Text>
-                <Input
+                <Input accessibilityLabel="First Name"
                   value={firstname}
                   onChangeText={setFirstname}
                   placeholder="First name"
@@ -709,7 +709,7 @@ export default function SecurityScreen() {
                 >
                   Last Name
                 </Text>
-                <Input
+                <Input accessibilityLabel="Last Name"
                   value={lastname}
                   onChangeText={setLastname}
                   placeholder="Last name"
@@ -723,7 +723,7 @@ export default function SecurityScreen() {
               >
                 Email Address
               </Text>
-              <Input
+              <Input accessibilityLabel="Email Address"
                 value={email}
                 onChangeText={setEmail}
                 keyboardType="email-address"
@@ -739,7 +739,7 @@ export default function SecurityScreen() {
               >
                 Phone Number
               </Text>
-              <Input
+              <Input accessibilityLabel="Phone Number"
                 value={phonenumber}
                 onChangeText={setPhonenumber}
                 keyboardType="phone-pad"
@@ -788,7 +788,7 @@ export default function SecurityScreen() {
             <Button
               title="Save Profile"
               loading={savingProfile}
-              leftIcon={<Save size={15} color="#FFFFFF" />}
+              leftIcon={<Save size={15} color={colors.primaryForeground} />}
               onPress={() => void handleSaveProfile()}
             />
           </CardContent>
@@ -847,7 +847,7 @@ export default function SecurityScreen() {
                         : "Password only · enable for extra protection"}
                     </Text>
                   </View>
-                  <Switch
+                  <Switch accessibilityLabel="Require 2FA on sign-in"
                     value={Boolean(currentAccount?.twoFactorEnabled)}
                     disabled={savingPersonal2fa || !currentAccount}
                     onValueChange={(next) => void handleTogglePersonal2fa(next)}
@@ -895,7 +895,7 @@ export default function SecurityScreen() {
                       const active = selectedMethod === opt.value;
                       const Icon = opt.icon;
                       return (
-                        <Pressable
+                        <Pressable accessibilityRole="button" accessibilityState={{ selected: active }}
                           key={opt.value}
                           disabled={savingPersonal2fa}
                           onPress={() =>
@@ -919,7 +919,7 @@ export default function SecurityScreen() {
                             <Icon
                               size={16}
                               color={
-                                active ? colors.primary : colors.mutedForeground
+                                active ? colors.primaryText : colors.mutedForeground
                               }
                             />
                             <Text
@@ -927,7 +927,7 @@ export default function SecurityScreen() {
                                 typography.caption,
                                 {
                                   color: active
-                                    ? colors.primary
+                                    ? colors.primaryText
                                     : colors.foreground,
                                   fontFamily: active
                                     ? fontFamilies.bold
@@ -992,7 +992,7 @@ export default function SecurityScreen() {
                       },
                     ]}
                   >
-                    <Shield size={15} color={colors.primary} />
+                    <Shield size={15} color={colors.primaryText} />
                     <Text
                       style={[
                         typography.caption,
@@ -1067,7 +1067,7 @@ export default function SecurityScreen() {
                     Enforce 2FA and delivery channels across staff & admins
                   </CardDescription>
                 </View>
-                <Users size={18} color={colors.primary} />
+                <Users size={18} color={colors.primaryText} />
               </View>
             </CardHeader>
 
@@ -1197,7 +1197,7 @@ export default function SecurityScreen() {
                   ).map((opt) => {
                     const active = roleFilter === opt.value;
                     return (
-                      <Pressable
+                      <Pressable accessibilityRole="button" accessibilityState={{ selected: active }}
                         key={opt.value}
                         onPress={() => setRoleFilter(opt.value)}
                         style={[
@@ -1215,7 +1215,7 @@ export default function SecurityScreen() {
                           style={[
                             typography.micro,
                             {
-                              color: active ? colors.primary : colors.foreground,
+                              color: active ? colors.primaryText : colors.foreground,
                               fontFamily: active
                                 ? fontFamilies.bold
                                 : fontFamilies.semibold,
@@ -1239,7 +1239,7 @@ export default function SecurityScreen() {
                   ).map((opt) => {
                     const active = statusFilter === opt.value;
                     return (
-                      <Pressable
+                      <Pressable accessibilityRole="button" accessibilityState={{ selected: active }}
                         key={opt.value}
                         onPress={() => setStatusFilter(opt.value)}
                         style={[
@@ -1257,7 +1257,7 @@ export default function SecurityScreen() {
                           style={[
                             typography.micro,
                             {
-                              color: active ? colors.primary : colors.foreground,
+                              color: active ? colors.primaryText : colors.foreground,
                               fontFamily: active
                                 ? fontFamilies.bold
                                 : fontFamilies.semibold,
@@ -1335,7 +1335,7 @@ export default function SecurityScreen() {
                             </Text>
                           </View>
 
-                          <Switch
+                          <Switch accessibilityLabel={`Require 2FA for ${acc.username}`}
                             value={acc.twoFactorEnabled}
                             disabled={rowBusy}
                             onValueChange={(next) =>
@@ -1354,7 +1354,7 @@ export default function SecurityScreen() {
                             {(["email", "sms"] as const).map((m) => {
                               const selected = acc.twoFactorMethod === m;
                               return (
-                                <Pressable
+                                <Pressable accessibilityRole="button" accessibilityState={{ selected: selected }}
                                   key={m}
                                   disabled={rowBusy}
                                   onPress={() =>
@@ -1378,7 +1378,7 @@ export default function SecurityScreen() {
                                       typography.micro,
                                       {
                                         color: selected
-                                          ? colors.primary
+                                          ? colors.primaryText
                                           : colors.mutedForeground,
                                         fontFamily: selected
                                           ? fontFamilies.bold
@@ -1425,7 +1425,7 @@ export default function SecurityScreen() {
                   Minimum 6 characters required
                 </CardDescription>
               </View>
-              <KeyRound size={18} color={colors.primary} />
+              <KeyRound size={18} color={colors.primaryText} />
             </View>
           </CardHeader>
           <CardContent style={{ paddingTop: spacing.md, gap: spacing.md }}>
@@ -1435,16 +1435,16 @@ export default function SecurityScreen() {
               >
                 Current Password
               </Text>
-              <Input
+              <Input accessibilityLabel="Current Password"
                 value={currentPassword}
                 onChangeText={setCurrentPassword}
                 secureTextEntry={!showCurrentPwd}
                 autoCapitalize="none"
                 placeholder="Enter current password"
                 rightSlot={
-                  <Pressable
+                  <Pressable accessibilityLabel={showCurrentPwd ? "Hide current password" : "Show current password"} accessibilityRole="button"
                     onPress={() => setShowCurrentPwd((v) => !v)}
-                    hitSlop={8}
+                    hitSlop={14}
                   >
                     {showCurrentPwd ? (
                       <EyeOff size={16} color={colors.mutedForeground} />
@@ -1462,16 +1462,16 @@ export default function SecurityScreen() {
               >
                 New Password
               </Text>
-              <Input
+              <Input accessibilityLabel="New Password"
                 value={newPassword}
                 onChangeText={setNewPassword}
                 secureTextEntry={!showNewPwd}
                 autoCapitalize="none"
                 placeholder="At least 6 characters"
                 rightSlot={
-                  <Pressable
+                  <Pressable accessibilityLabel={showNewPwd ? "Hide new password" : "Show new password"} accessibilityRole="button"
                     onPress={() => setShowNewPwd((v) => !v)}
-                    hitSlop={8}
+                    hitSlop={14}
                   >
                     {showNewPwd ? (
                       <EyeOff size={16} color={colors.mutedForeground} />
@@ -1489,7 +1489,7 @@ export default function SecurityScreen() {
               >
                 Confirm New Password
               </Text>
-              <Input
+              <Input accessibilityLabel="Confirm New Password"
                 value={confirmPassword}
                 onChangeText={setConfirmPassword}
                 secureTextEntry={!showNewPwd}
@@ -1556,7 +1556,7 @@ export default function SecurityScreen() {
                   Manage active logins and recent session history
                 </CardDescription>
               </View>
-              <ShieldCheck size={18} color={colors.primary} />
+              <ShieldCheck size={18} color={colors.primaryText} />
             </View>
           </CardHeader>
           <CardContent style={{ paddingTop: spacing.md, gap: spacing.md }}>
@@ -1566,7 +1566,7 @@ export default function SecurityScreen() {
                 size="sm"
                 variant="destructive"
                 loading={revokingAll}
-                leftIcon={<LogOut size={14} color="#FFFFFF" />}
+                leftIcon={<LogOut size={14} color={colors.destructiveForeground} />}
                 onPress={() => void handleRevokeOtherSessions()}
               />
             ) : null}
@@ -1620,7 +1620,7 @@ export default function SecurityScreen() {
                           size={16}
                           color={
                             sess.isActive
-                              ? colors.primary
+                              ? colors.primaryText
                               : colors.mutedForeground
                           }
                         />
@@ -1849,6 +1849,8 @@ const styles = StyleSheet.create({
     gap: 8,
   },
   filterChip: {
+    minHeight: 44,
+    justifyContent: "center",
     borderWidth: 1,
     paddingHorizontal: 10,
     paddingVertical: 6,
@@ -1876,6 +1878,8 @@ const styles = StyleSheet.create({
     gap: 8,
   },
   methodPill: {
+    minHeight: 44,
+    justifyContent: "center",
     borderWidth: 1,
     paddingHorizontal: 10,
     paddingVertical: 4,

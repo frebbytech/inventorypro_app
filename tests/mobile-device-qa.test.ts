@@ -116,7 +116,7 @@ describe("Mobile Device QA & Native Build Checks", () => {
     }
   });
 
-  it("wires Sales tab 2nd, Inventory tab 4th, custom HeaderBackButton, and TimePickerField in mobile settings", () => {
+  it("wires Sales tab 2nd, Inventory tab 4th, the native back button, and TimePickerField in mobile settings", () => {
     const mobileRoot = path.resolve(process.cwd(), "mobile");
     const tabsLayout = fs.readFileSync(
       path.join(mobileRoot, "app/(tabs)/_layout.tsx"),
@@ -137,22 +137,12 @@ describe("Mobile Device QA & Native Build Checks", () => {
       path.join(mobileRoot, "app/_layout.tsx"),
       "utf8",
     );
-    expect(rootLayout).toContain("headerBackVisible: false");
-    expect(rootLayout).toContain("<HeaderBackButton");
-    expect(rootLayout).toContain("unstable_headerLeftItems");
-    expect(rootLayout).toContain("hidesSharedBackground: true");
+    // The phone's own back button, with the swipe back and the right size for every phone.
+    expect(rootLayout).toContain("headerTintColor");
+    expect(rootLayout).not.toMatch(/headerBackVisible|headerLeft/);
     expect(rootLayout).not.toContain("headerBackTitle:");
     expect(rootLayout).toContain('redirectTo="sign-in"');
     expect(rootLayout).not.toContain('redirectTo="/sign-in"');
-
-    const backButtonSrc = fs.readFileSync(
-      path.join(mobileRoot, "src/components/ui/HeaderBackButton.tsx"),
-      "utf8",
-    );
-    expect(backButtonSrc).toContain('pressed ? colors.accent : "transparent"');
-    expect(backButtonSrc).toContain("android_ripple");
-    expect(backButtonSrc).not.toContain("borderWidth");
-    expect(backButtonSrc).not.toContain("colors.muted");
 
     const settingsSrc = fs.readFileSync(
       path.join(mobileRoot, "app/settings.tsx"),

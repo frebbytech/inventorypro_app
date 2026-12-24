@@ -24,3 +24,6 @@ expo-env.d.ts
 google-services.json
 
 service-account.json
+
+# The phone app for the browser tests
+dist-web/

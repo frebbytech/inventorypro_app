@@ -100,6 +100,10 @@ export default async function proxy(request: NextRequest) {
     pathname.startsWith("/auth") ||
     pathname.startsWith("/sign-in") ||
     pathname.startsWith("/sign-up");
+  // For everyone, signed in or not. The app stores ask for the first one.
+  if (["/privacy", "/terms", "/contact"].includes(pathname)) {
+    return NextResponse.next();
+  }
 
   const token = request.cookies.get(COOKIE_NAME)?.value;
 

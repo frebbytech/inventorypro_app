@@ -309,7 +309,7 @@ export default function SalesSummaryScreen() {
           <Card>
             <CardHeader bordered>
               <View style={styles.cardHeadRow}>
-                <CreditCard size={16} color={colors.primary} />
+                <CreditCard size={16} color={colors.primaryText} />
                 <CardTitle>Payment Breakdown</CardTitle>
               </View>
             </CardHeader>
@@ -380,7 +380,7 @@ export default function SalesSummaryScreen() {
           <Card>
             <CardHeader bordered>
               <View style={styles.cardHeadRow}>
-                <TrendingUp size={16} color={colors.primary} />
+                <TrendingUp size={16} color={colors.primaryText} />
                 <CardTitle>Top Selling Products</CardTitle>
               </View>
             </CardHeader>
@@ -396,7 +396,7 @@ export default function SalesSummaryScreen() {
             ) : (
               <View>
                 {report.topProducts.map((item, idx) => (
-                  <Pressable
+                  <Pressable accessibilityRole="button"
                     key={item.productId}
                     onPress={() =>
                       router.push({
@@ -432,7 +432,7 @@ export default function SalesSummaryScreen() {
                           typography.caption,
                           typography.tabular,
                           {
-                            color: colors.primary,
+                            color: colors.primaryText,
                             fontFamily: fontFamilies.bold,
                           },
                         ]}

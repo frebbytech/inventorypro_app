@@ -168,61 +168,61 @@ export default function AccountScreen() {
       title: "Customers",
       description: "Directory, contact profiles, and customer order history",
       route: "/customers",
-      icon: <Users size={18} color={colors.primary} />,
+      icon: <Users size={18} color={colors.primaryText} />,
     },
     {
       title: "Suppliers",
       description: "Distributors, stock deliveries, and balances due",
       route: "/suppliers",
-      icon: <Truck size={18} color={colors.primary} />,
+      icon: <Truck size={18} color={colors.primaryText} />,
     },
     {
       title: "Team & Cashiers",
       description: "Staff accounts, roles, and sales performance by operator",
       route: "/employees",
-      icon: <UserCog size={18} color={colors.primary} />,
+      icon: <UserCog size={18} color={colors.primaryText} />,
     },
     {
       title: "Daily Reports",
       description: "End-of-day revenue, profit, cashier mix & printable PDF",
       route: "/reports",
-      icon: <FileSpreadsheet size={18} color={colors.primary} />,
+      icon: <FileSpreadsheet size={18} color={colors.primaryText} />,
     },
     {
       title: "Product Categories",
       description: "Organize catalog categories and active visibility",
       route: "/categories",
-      icon: <Layers size={18} color={colors.primary} />,
+      icon: <Layers size={18} color={colors.primaryText} />,
     },
     {
       title: "Restock History",
       description: "Track stock deliveries, manual counts, and adjustments",
       route: "/restocks",
-      icon: <PackagePlus size={18} color={colors.primary} />,
+      icon: <PackagePlus size={18} color={colors.primaryText} />,
     },
     {
       title: "Audit Logs",
       description: "Activity trail of sign-ins, sales, and inventory updates",
       route: "/audit-logs",
-      icon: <History size={18} color={colors.primary} />,
+      icon: <History size={18} color={colors.primaryText} />,
     },
     {
       title: "Sales Summary",
       description: "Revenue, profit margin, payment mix, and top products",
       route: "/sales/summary",
-      icon: <BarChart3 size={18} color={colors.primary} />,
+      icon: <BarChart3 size={18} color={colors.primaryText} />,
     },
     {
       title: "Security & 2FA",
       description: "Profile, password, two-factor auth & device sessions",
       route: "/security",
-      icon: <ShieldCheck size={18} color={colors.primary} />,
+      icon: <ShieldCheck size={18} color={colors.primaryText} />,
     },
     {
       title: "Settings",
       description: `${store?.storeName || "Business info"}, alerts, hours & theme`,
       route: "/settings",
-      icon: <Settings size={18} color={colors.primary} />,
+      icon: <Settings size={18} color={colors.primaryText} />,
     },
   ];
 
@@ -268,9 +268,9 @@ export default function AccountScreen() {
             <View style={styles.workspaceCardHeader}>
               <View style={{ flexDirection: "row", alignItems: "center", gap: 8 }}>
                 {workspaceMode === "synced" ? (
-                  <Cloud size={18} color={colors.primary} />
+                  <Cloud size={18} color={colors.primaryText} />
                 ) : (
-                  <Smartphone size={18} color={colors.primary} />
+                  <Smartphone size={18} color={colors.primaryText} />
                 )}
                 <CardTitle>Workspace & Live Sync</CardTitle>
               </View>
@@ -309,7 +309,7 @@ export default function AccountScreen() {
                 <Button
                   title="Switch to Synced (Web + Mobile)"
                   size="default"
-                  leftIcon={<Cloud size={16} color="#FFFFFF" />}
+                  leftIcon={<Cloud size={16} color={colors.primaryForeground} />}
                   onPress={() => setTransitionOpen(true)}
                 />
               </>
@@ -348,7 +348,7 @@ export default function AccountScreen() {
                       >
                         Store Code
                       </Text>
-                      <Pressable
+                      <Pressable accessibilityRole="button"
                         onPress={() => void handleShareWorkspaceCode()}
                         style={{ flex: 1, flexDirection: "row", alignItems: "center", gap: 6 }}
                       >
@@ -356,7 +356,7 @@ export default function AccountScreen() {
                           numberOfLines={1}
                           style={[
                             typography.bodySemibold,
-                            { color: colors.primary },
+                            { color: colors.primaryText },
                           ]}
                         >
                           {tenant.slug}
@@ -410,7 +410,7 @@ export default function AccountScreen() {
                       },
                     ]}
                   >
-                    <RefreshCw size={14} color={colors.primary} />
+                    <RefreshCw size={14} color={colors.primaryText} />
                     <Text
                       style={[
                         typography.caption,
@@ -520,7 +520,7 @@ export default function AccountScreen() {
                 <Text
                   style={[
                     typography.titleMd,
-                    { color: colors.primary, fontFamily: fontFamilies.bold },
+                    { color: colors.primaryText, fontFamily: fontFamilies.bold },
                   ]}
                 >
                   {initials}
@@ -711,7 +711,7 @@ export default function AccountScreen() {
           title="Log out"
           variant="destructive"
           size="lg"
-          leftIcon={<LogOut size={16} color="#FFFFFF" />}
+          leftIcon={<LogOut size={16} color={colors.destructiveForeground} />}
           onPress={() => setLogoutOpen(true)}
         />
       </ScrollView>

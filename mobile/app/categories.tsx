@@ -216,7 +216,7 @@ export default function CategoriesManagerScreen() {
               leftIcon={<Search size={18} color={colors.mutedForeground} />}
               rightSlot={
                 query.length > 0 ? (
-                  <Pressable onPress={() => setQuery("")} hitSlop={8}>
+                  <Pressable accessibilityRole="button" accessibilityLabel="Clear search" onPress={() => setQuery("")} hitSlop={14}>
                     <X size={16} color={colors.mutedForeground} />
                   </Pressable>
                 ) : null
@@ -225,7 +225,7 @@ export default function CategoriesManagerScreen() {
           </View>
           <Button
             title="New"
-            leftIcon={<Plus size={16} color="#FFFFFF" />}
+            leftIcon={<Plus size={16} color={colors.primaryForeground} />}
             onPress={openCreateModal}
           />
         </View>
@@ -243,7 +243,7 @@ export default function CategoriesManagerScreen() {
           ]}
         >
           <View style={styles.summaryItem}>
-            <FolderKanban size={15} color={colors.primary} />
+            <FolderKanban size={15} color={colors.primaryText} />
             <Text
               style={[
                 typography.caption,
@@ -321,7 +321,7 @@ export default function CategoriesManagerScreen() {
                       <Layers
                         size={18}
                         color={
-                          item.isActive ? colors.primary : colors.mutedForeground
+                          item.isActive ? colors.primaryText : colors.mutedForeground
                         }
                       />
                     </View>
@@ -396,7 +396,7 @@ export default function CategoriesManagerScreen() {
                     leftIcon={
                       <Power
                         size={13}
-                        color={item.isActive ? colors.foreground : "#FFFFFF"}
+                        color={item.isActive ? colors.foreground : colors.primaryForeground}
                       />
                     }
                     onPress={() => void handleToggleActive(item)}
@@ -426,7 +426,7 @@ export default function CategoriesManagerScreen() {
                   <Button
                     title="Create Category"
                     size="sm"
-                    leftIcon={<Plus size={14} color="#FFFFFF" />}
+                    leftIcon={<Plus size={14} color={colors.primaryForeground} />}
                     onPress={openCreateModal}
                   />
                 )
@@ -463,7 +463,7 @@ export default function CategoriesManagerScreen() {
               <Text style={[typography.titleSm, { color: colors.foreground }]}>
                 {editingCategory ? "Edit Category" : "New Category"}
               </Text>
-              <Pressable onPress={() => setModalOpen(false)} hitSlop={8}>
+              <Pressable accessibilityRole="button" accessibilityLabel="Close" onPress={() => setModalOpen(false)} hitSlop={12}>
                 <X size={20} color={colors.mutedForeground} />
               </Pressable>
             </View>
@@ -498,7 +498,7 @@ export default function CategoriesManagerScreen() {
               >
                 Category Name *
               </Text>
-              <Input
+              <Input accessibilityLabel="Category Name"
                 value={nameInput}
                 onChangeText={setNameInput}
                 placeholder="e.g. Beverages, Electronics, Frozen Foods"
@@ -516,14 +516,14 @@ export default function CategoriesManagerScreen() {
               >
                 Description
               </Text>
-              <Input
+              <Input accessibilityLabel="Description"
                 value={descInput}
                 onChangeText={setDescInput}
                 placeholder="Optional notes about items in this category..."
                 multiline
                 numberOfLines={3}
                 containerStyle={{
-                  height: 76,
+                  minHeight: 76,
                   alignItems: "flex-start",
                   paddingVertical: 10,
                 }}
@@ -541,7 +541,7 @@ export default function CategoriesManagerScreen() {
                 Status
               </Text>
               <View style={styles.rowTwoCol}>
-                <Pressable
+                <Pressable accessibilityRole="button" accessibilityState={{ selected: activeInput }}
                   onPress={() => setActiveInput(true)}
                   style={[
                     styles.statusBtn,
@@ -560,7 +560,7 @@ export default function CategoriesManagerScreen() {
                       {
                         fontFamily: fontFamilies.semibold,
                         color: activeInput
-                          ? colors.primary
+                          ? colors.primaryText
                           : colors.mutedForeground,
                       },
                     ]}
@@ -568,7 +568,7 @@ export default function CategoriesManagerScreen() {
                     Active
                   </Text>
                 </Pressable>
-                <Pressable
+                <Pressable accessibilityRole="button" accessibilityState={{ selected: !activeInput }}
                   onPress={() => setActiveInput(false)}
                   style={[
                     styles.statusBtn,
@@ -692,7 +692,7 @@ const styles = StyleSheet.create({
   },
   statusBtn: {
     flex: 1,
-    height: 40,
+    minHeight: 44,
     borderWidth: 1,
     alignItems: "center",
     justifyContent: "center",

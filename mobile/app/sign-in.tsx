@@ -25,6 +25,7 @@ import {
 } from "lucide-react-native";
 import { useAuth } from "@/api/AuthProvider";
 import { InlineErrorBanner } from "@/components/InlineErrorBanner";
+import { LegalLinks } from "@/components/LegalLinks";
 import { OfflineStoreSetup } from "@/components/OfflineStoreSetup";
 import { Button, Input } from "@/components/ui";
 import {
@@ -244,7 +245,7 @@ export default function SignInScreen() {
           <View style={styles.topRow}>
             <Pressable
               onPress={toggleMode}
-              hitSlop={8}
+              hitSlop={14}
               accessibilityRole="button"
               accessibilityLabel={
                 mode === "dark" ? "Switch to light mode" : "Switch to dark mode"
@@ -354,7 +355,7 @@ export default function SignInScreen() {
                       size={16}
                       color={
                         workspaceMode === "synced"
-                          ? colors.primary
+                          ? colors.primaryText
                           : colors.mutedForeground
                       }
                     />
@@ -396,7 +397,7 @@ export default function SignInScreen() {
                       size={16}
                       color={
                         workspaceMode === "mobile_only"
-                          ? colors.primary
+                          ? colors.primaryText
                           : colors.mutedForeground
                       }
                     />
@@ -458,7 +459,7 @@ export default function SignInScreen() {
                     .
                   </Text>
 
-                  <Input
+                  <Input accessibilityLabel=". "
                     value={otpCode}
                     onChangeText={setOtpCode}
                     placeholder="6-digit code"
@@ -521,7 +522,7 @@ export default function SignInScreen() {
                     >
                       Username or Email
                     </Text>
-                    <Input
+                    <Input accessibilityLabel="Username or Email"
                       value={identifier}
                       onChangeText={setIdentifier}
                       placeholder="Enter username or email"
@@ -549,7 +550,7 @@ export default function SignInScreen() {
                     >
                       Password
                     </Text>
-                    <Input
+                    <Input accessibilityLabel="Password"
                       ref={passwordInputRef}
                       value={password}
                       onChangeText={setPassword}
@@ -567,7 +568,7 @@ export default function SignInScreen() {
                       rightSlot={
                         <Pressable
                           onPress={() => setShowPassword((prev) => !prev)}
-                          hitSlop={8}
+                          hitSlop={14}
                           accessibilityRole="button"
                           accessibilityLabel={
                             showPassword ? "Hide password" : "Show password"
@@ -628,7 +629,7 @@ export default function SignInScreen() {
                       >
                         Workspace Code
                       </Text>
-                      <Input
+                      <Input accessibilityLabel="Workspace Code"
                         value={workspaceSlug}
                         onChangeText={setWorkspaceSlug}
                         placeholder="Enter workspace code"
@@ -653,6 +654,7 @@ export default function SignInScreen() {
                 </>
               )}
             </View>
+            <LegalLinks />
           </View>
         </ScrollView>
       </KeyboardAvoidingView>

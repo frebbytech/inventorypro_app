@@ -270,27 +270,27 @@ export default function MessagesScreen() {
   };
 
   const getGroupIcon = (group: BroadcastRecipientGroup) => {
-    if (group === "employees") return <UserCog size={13} color={colors.primary} />;
-    if (group === "suppliers") return <Truck size={13} color={colors.primary} />;
-    return <Users size={13} color={colors.primary} />;
+    if (group === "employees") return <UserCog size={13} color={colors.primaryText} />;
+    if (group === "suppliers") return <Truck size={13} color={colors.primaryText} />;
+    return <Users size={13} color={colors.primaryText} />;
   };
 
   const getChannelBadge = (ch: BroadcastChannel) => {
     if (ch === "in_app") {
       return {
         label: "In-App",
-        icon: <BellRing size={12} color={colors.primary} />,
+        icon: <BellRing size={12} color={colors.primaryText} />,
       };
     }
     if (ch === "sms") {
       return {
         label: "SMS",
-        icon: <Smartphone size={12} color={colors.primary} />,
+        icon: <Smartphone size={12} color={colors.primaryText} />,
       };
     }
     return {
       label: "Email",
-      icon: <Mail size={12} color={colors.primary} />,
+      icon: <Mail size={12} color={colors.primaryText} />,
     };
   };
 
@@ -331,7 +331,7 @@ export default function MessagesScreen() {
           <Button
             title="Compose"
             size="sm"
-            leftIcon={<Plus size={15} color="#FFFFFF" />}
+            leftIcon={<Plus size={15} color={colors.primaryForeground} />}
             onPress={openCompose}
           />
         </View>
@@ -399,7 +399,7 @@ export default function MessagesScreen() {
                           style={[
                             typography.micro,
                             {
-                              color: colors.primary,
+                              color: colors.primaryText,
                               fontFamily: fontFamilies.semibold,
                             },
                           ]}
@@ -494,7 +494,7 @@ export default function MessagesScreen() {
                 <Button
                   title="Send first message"
                   size="sm"
-                  leftIcon={<Plus size={15} color="#FFFFFF" />}
+                  leftIcon={<Plus size={15} color={colors.primaryForeground} />}
                   onPress={openCompose}
                 />
               }
@@ -538,7 +538,7 @@ export default function MessagesScreen() {
               <Text style={[typography.titleSm, { color: colors.foreground }]}>
                 Compose Broadcast
               </Text>
-              <Pressable onPress={() => setComposeOpen(false)} hitSlop={10}>
+              <Pressable accessibilityRole="button" accessibilityLabel="Close" onPress={() => setComposeOpen(false)} hitSlop={12}>
                 <X size={20} color={colors.mutedForeground} />
               </Pressable>
             </View>
@@ -561,7 +561,7 @@ export default function MessagesScreen() {
                   {GROUP_OPTIONS.map((opt) => {
                     const active = recipientGroup === opt.value;
                     return (
-                      <Pressable
+                      <Pressable accessibilityRole="button" accessibilityState={{ selected: active }}
                         key={opt.value}
                         onPress={() => handleSelectGroup(opt.value)}
                         style={[
@@ -582,7 +582,7 @@ export default function MessagesScreen() {
                             typography.caption,
                             {
                               color: active
-                                ? colors.primary
+                                ? colors.primaryText
                                 : colors.foreground,
                               fontFamily: active
                                 ? fontFamilies.bold
@@ -610,7 +610,7 @@ export default function MessagesScreen() {
                     const disabled =
                       opt.value === "in_app" && recipientGroup !== "employees";
                     return (
-                      <Pressable
+                      <Pressable accessibilityRole="button" accessibilityState={{ selected: active }}
                         key={opt.value}
                         disabled={disabled}
                         onPress={() => handleSelectChannel(opt.value)}
@@ -633,7 +633,7 @@ export default function MessagesScreen() {
                             typography.caption,
                             {
                               color: active
-                                ? colors.primary
+                                ? colors.primaryText
                                 : colors.foreground,
                               fontFamily: active
                                 ? fontFamilies.bold
@@ -685,14 +685,14 @@ export default function MessagesScreen() {
                 >
                   Message
                 </Text>
-                <Input
+                <Input accessibilityLabel="Message"
                   value={content}
                   onChangeText={setContent}
                   placeholder="Write your announcement or message..."
                   multiline
                   numberOfLines={4}
                   containerStyle={{
-                    height: 112,
+                    minHeight: 112,
                     alignItems: "flex-start",
                     paddingVertical: 10,
                   }}
@@ -713,12 +713,12 @@ export default function MessagesScreen() {
                     {eligibleRecipients.length})
                   </Text>
                   {selectedIds !== null ? (
-                    <Pressable onPress={() => setSelectedIds(null)}>
+                    <Pressable accessibilityRole="button" onPress={() => setSelectedIds(null)} hitSlop={14}>
                       <Text
                         style={[
                           typography.micro,
                           {
-                            color: colors.primary,
+                            color: colors.primaryText,
                             fontFamily: fontFamilies.semibold,
                           },
                         ]}
@@ -776,12 +776,12 @@ export default function MessagesScreen() {
                               ]}
                             />
                           ) : null}
-                          <Pressable
+                          <Pressable accessibilityRole="checkbox" accessibilityState={{ checked }}
                             onPress={() => toggleRecipient(r.id)}
                             style={styles.recipientRow}
                           >
                             {checked ? (
-                              <CheckSquare size={16} color={colors.primary} />
+                              <CheckSquare size={16} color={colors.primaryText} />
                             ) : (
                               <Square
                                 size={16}
@@ -846,7 +846,7 @@ export default function MessagesScreen() {
                 }
                 loading={sending}
                 disabled={eligibleRecipients.length === 0}
-                leftIcon={<Send size={15} color="#FFFFFF" />}
+                leftIcon={<Send size={15} color={colors.primaryForeground} />}
                 onPress={() => void handleSend()}
               />
             </ScrollView>
@@ -924,6 +924,8 @@ const styles = StyleSheet.create({
     gap: 8,
   },
   optionChip: {
+    minHeight: 44,
+    justifyContent: "center",
     flex: 1,
     borderWidth: 1,
     paddingVertical: 9,
@@ -939,6 +941,7 @@ const styles = StyleSheet.create({
     overflow: "hidden",
   },
   recipientRow: {
+    minHeight: 44,
     flexDirection: "row",
     alignItems: "center",
     gap: 10,

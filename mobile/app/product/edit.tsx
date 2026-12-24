@@ -322,7 +322,7 @@ export default function EditProductScreen() {
         <Card>
           <CardHeader bordered>
             <View style={styles.cardTitleRow}>
-              <Package size={16} color={colors.primary} />
+              <Package size={16} color={colors.primaryText} />
               <CardTitle>Edit product details</CardTitle>
             </View>
           </CardHeader>
@@ -337,7 +337,7 @@ export default function EditProductScreen() {
               >
                 Product Name *
               </Text>
-              <Input
+              <Input accessibilityLabel="Product Name"
                 value={name}
                 onChangeText={setName}
                 placeholder="Product name"
@@ -369,7 +369,7 @@ export default function EditProductScreen() {
                     !customCategory.trim() &&
                     selectedCategory.toLowerCase() === cat.toLowerCase();
                   return (
-                    <Pressable
+                    <Pressable accessibilityRole="button" accessibilityState={{ selected: active }}
                       key={cat}
                       onPress={() => {
                         setSelectedCategory(cat);
@@ -396,7 +396,7 @@ export default function EditProductScreen() {
                               ? fontFamilies.semibold
                               : fontFamilies.medium,
                             color: active
-                              ? colors.primary
+                              ? colors.primaryText
                               : colors.mutedForeground,
                           },
                         ]}
@@ -427,18 +427,18 @@ export default function EditProductScreen() {
                 >
                   Barcode / SKU
                 </Text>
-                <Pressable onPress={handleGenerateBarcode} hitSlop={8}>
+                <Pressable accessibilityRole="button" onPress={handleGenerateBarcode} hitSlop={14}>
                   <Text
                     style={[
                       typography.caption,
-                      { color: colors.primary, fontFamily: fontFamilies.semibold },
+                      { color: colors.primaryText, fontFamily: fontFamilies.semibold },
                     ]}
                   >
                     Generate SKU
                   </Text>
                 </Pressable>
               </View>
-              <Input
+              <Input accessibilityLabel="Barcode / SKU"
                 value={barcode}
                 onChangeText={setBarcode}
                 placeholder="Scan or enter EAN / UPC / Code 128"
@@ -458,7 +458,7 @@ export default function EditProductScreen() {
                 >
                   Cost Price (GHS)
                 </Text>
-                <Input
+                <Input accessibilityLabel="Cost Price (GHS)"
                   value={costPriceText}
                   onChangeText={setCostPriceText}
                   placeholder="0.00"
@@ -475,7 +475,7 @@ export default function EditProductScreen() {
                 >
                   Selling Price (GHS) *
                 </Text>
-                <Input
+                <Input accessibilityLabel="Selling Price (GHS)"
                   value={unitPriceText}
                   onChangeText={setUnitPriceText}
                   placeholder="0.00"
@@ -527,7 +527,7 @@ export default function EditProductScreen() {
                 >
                   Low Stock Alert
                 </Text>
-                <Input
+                <Input accessibilityLabel="Low Stock Alert"
                   value={thresholdText}
                   onChangeText={setThresholdText}
                   placeholder="5"
@@ -577,7 +577,7 @@ export default function EditProductScreen() {
                 Catalog Status
               </Text>
               <View style={styles.rowTwoCol}>
-                <Pressable
+                <Pressable accessibilityRole="button" accessibilityState={{ selected: isActive }}
                   onPress={() => setIsActive(true)}
                   style={[
                     styles.statusBtn,
@@ -593,14 +593,14 @@ export default function EditProductScreen() {
                       typography.caption,
                       {
                         fontFamily: fontFamilies.semibold,
-                        color: isActive ? colors.primary : colors.mutedForeground,
+                        color: isActive ? colors.primaryText : colors.mutedForeground,
                       },
                     ]}
                   >
                     Active (Sellable)
                   </Text>
                 </Pressable>
-                <Pressable
+                <Pressable accessibilityRole="button" accessibilityState={{ selected: !isActive }}
                   onPress={() => setIsActive(false)}
                   style={[
                     styles.statusBtn,
@@ -635,14 +635,14 @@ export default function EditProductScreen() {
               >
                 Description / Notes
               </Text>
-              <Input
+              <Input accessibilityLabel="Description / Notes"
                 value={description}
                 onChangeText={setDescription}
                 placeholder="Pack size, supplier notes, or shelf location..."
                 multiline
                 numberOfLines={3}
                 containerStyle={{
-                  height: 84,
+                  minHeight: 84,
                   alignItems: "flex-start",
                   paddingVertical: 10,
                 }}
@@ -656,7 +656,7 @@ export default function EditProductScreen() {
               title="Save Changes"
               size="lg"
               loading={saving}
-              leftIcon={<Save size={17} color="#FFFFFF" />}
+              leftIcon={<Save size={17} color={colors.primaryForeground} />}
               onPress={() => void handleSave()}
             />
           </CardFooter>
@@ -683,6 +683,8 @@ const styles = StyleSheet.create({
     gap: 8,
   },
   chip: {
+    minHeight: 44,
+    justifyContent: "center",
     borderWidth: 1,
   },
   labelWithAction: {
@@ -700,14 +702,14 @@ const styles = StyleSheet.create({
     justifyContent: "space-between",
   },
   readonlyBox: {
-    height: 44,
+    minHeight: 44,
     borderWidth: 1,
     justifyContent: "center",
     paddingHorizontal: 12,
   },
   statusBtn: {
     flex: 1,
-    height: 40,
+    minHeight: 44,
     borderWidth: 1,
     alignItems: "center",
     justifyContent: "center",

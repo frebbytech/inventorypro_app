@@ -535,7 +535,7 @@ export default function SignInForm() {
                           Remember me
                         </label>
                         <a
-                          href="/forgot-password"
+                          href="/contact"
                           className="text-sm font-medium text-primary hover:underline dark:text-primary/80"
                         >
                           Forgot password?
@@ -582,6 +582,18 @@ export default function SignInForm() {
               >
                 Super Admin
               </Link>
+              {[
+                ["/privacy", "Privacy"],
+                ["/terms", "Terms"],
+              ].map(([href, label]) => (
+                <Link
+                  key={href}
+                  href={href}
+                  className="ml-3 text-xs text-muted-foreground underline-offset-4 hover:text-primary hover:underline"
+                >
+                  {label}
+                </Link>
+              ))}
             </p>
             {/* Contact on the right */}
             <span className="">

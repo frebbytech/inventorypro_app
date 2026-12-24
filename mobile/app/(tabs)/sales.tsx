@@ -186,9 +186,9 @@ export default function SalesScreen() {
               leftIcon={<Search size={18} color={colors.mutedForeground} />}
               rightSlot={
                 query.length > 0 ? (
-                  <Pressable
+                  <Pressable accessibilityRole="button"
                     onPress={() => setQuery("")}
-                    hitSlop={8}
+                    hitSlop={14}
                     accessibilityLabel="Clear search"
                   >
                     <X size={16} color={colors.mutedForeground} />
@@ -217,7 +217,8 @@ export default function SalesScreen() {
             }
           />
           <Button
-            title="New Sale"
+            title="New"
+            accessibilityLabel="New sale"
             leftIcon={<Plus size={16} color={colors.primaryForeground} />}
             onPress={() => router.push("/sales/new")}
           />
@@ -238,7 +239,7 @@ export default function SalesScreen() {
           {STATUS_FILTERS.map((item) => {
             const selected = statusFilter === item.value;
             return (
-              <Pressable
+              <Pressable accessibilityRole="button" accessibilityState={{ selected: selected }}
                 key={`st-${item.value}`}
                 onPress={() => setStatusFilter(item.value)}
                 style={[
@@ -256,7 +257,7 @@ export default function SalesScreen() {
                   style={[
                     typography.caption,
                     {
-                      color: selected ? colors.primary : colors.foreground,
+                      color: selected ? colors.primaryText : colors.foreground,
                       fontFamily: selected
                         ? fontFamilies.bold
                         : fontFamilies.medium,
@@ -276,7 +277,7 @@ export default function SalesScreen() {
           {RANGE_FILTERS.map((item) => {
             const selected = dateRange === item.value;
             return (
-              <Pressable
+              <Pressable accessibilityRole="button" accessibilityState={{ selected: selected }}
                 key={`dr-${item.value}`}
                 onPress={() => setDateRange(item.value)}
                 style={[
@@ -294,7 +295,7 @@ export default function SalesScreen() {
                   style={[
                     typography.caption,
                     {
-                      color: selected ? colors.primary : colors.foreground,
+                      color: selected ? colors.primaryText : colors.foreground,
                       fontFamily: selected
                         ? fontFamilies.bold
                         : fontFamilies.medium,
@@ -309,7 +310,7 @@ export default function SalesScreen() {
         </ScrollView>
 
         {/* Compact Summary Strip linking to Full Report */}
-        <Pressable
+        <Pressable accessibilityRole="button"
           onPress={() => router.push("/sales/summary")}
           style={({ pressed }) => [
             styles.summaryStrip,
@@ -326,7 +327,7 @@ export default function SalesScreen() {
           <View style={styles.summaryStats}>
             <View>
               <Text style={[typography.micro, { color: colors.mutedForeground }]}>
-                COMPLETED TOTAL
+                TOTAL
               </Text>
               <Text
                 style={[
@@ -379,12 +380,12 @@ export default function SalesScreen() {
             <Text
               style={[
                 typography.caption,
-                { color: colors.primary, fontFamily: fontFamilies.semibold },
+                { color: colors.primaryText, fontFamily: fontFamilies.semibold },
               ]}
             >
               Report
             </Text>
-            <ChevronRight size={14} color={colors.primary} />
+            <ChevronRight size={14} color={colors.primaryText} />
           </View>
         </Pressable>
       </View>
@@ -479,6 +480,8 @@ const styles = StyleSheet.create({
     gap: 8,
   },
   filterChip: {
+    minHeight: 44,
+    justifyContent: "center",
     borderWidth: 1,
     paddingHorizontal: 11,
     paddingVertical: 6,
@@ -496,8 +499,10 @@ const styles = StyleSheet.create({
   },
   summaryStats: {
     flexDirection: "row",
+    flexWrap: "wrap",
     alignItems: "center",
-    gap: 12,
+    rowGap: 4,
+    columnGap: 10,
     flex: 1,
   },
   stripSep: {

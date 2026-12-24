@@ -62,7 +62,7 @@ export function ProductCard({
   const accentBarColor = isOut ? colors.danger : colors.warning;
 
   return (
-    <Pressable
+    <Pressable accessibilityRole="button"
       onPress={onPress}
       style={({ pressed }) => [
         {
@@ -223,7 +223,7 @@ export function ProductCard({
                 <Text style={[typography.micro, { color: colors.mutedForeground }]}>
                   Unit Price
                 </Text>
-                <Text
+                <Text numberOfLines={1} adjustsFontSizeToFit
                   style={[
                     typography.bodySemibold,
                     typography.tabular,
@@ -242,7 +242,7 @@ export function ProductCard({
                 <Text style={[typography.micro, { color: colors.mutedForeground }]}>
                   Cost Price
                 </Text>
-                <Text
+                <Text numberOfLines={1} adjustsFontSizeToFit
                   style={[
                     typography.bodyMedium,
                     typography.tabular,
@@ -257,7 +257,7 @@ export function ProductCard({
                 <Text style={[typography.micro, { color: colors.mutedForeground }]}>
                   Stock Value
                 </Text>
-                <Text
+                <Text numberOfLines={1} adjustsFontSizeToFit
                   style={[
                     typography.bodySemibold,
                     typography.tabular,

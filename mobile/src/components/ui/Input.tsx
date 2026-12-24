@@ -37,7 +37,7 @@ export const Input = React.forwardRef<
       style={[
         styles.wrapper,
         {
-          height: 48, // h-12 matching src/components/ui/input.tsx
+          minHeight: 48, // h-12 matching src/components/ui/input.tsx
           borderRadius: theme.radii.xl, // rounded-xl (12px)
           borderColor: focused ? theme.colors.ring : theme.colors.input,
           borderWidth: focused ? 1.5 : 1,
@@ -66,6 +66,7 @@ export const Input = React.forwardRef<
           { color: theme.colors.foreground },
           style,
         ]}
+        accessibilityLabel={rest.placeholder}
         {...rest}
       />
       {rightSlot}
@@ -81,7 +82,8 @@ const styles = StyleSheet.create({
   },
   input: {
     flex: 1,
-    height: "100%",
-    paddingVertical: 0,
+    minWidth: 0,
+    alignSelf: "stretch",
+    paddingVertical: 8,
   },
 });

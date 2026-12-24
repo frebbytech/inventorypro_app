@@ -427,7 +427,7 @@ export default function ProductDetailScreen() {
               leftIcon={
                 <Power
                   size={14}
-                  color={product.active ? colors.foreground : "#FFFFFF"}
+                  color={product.active ? colors.foreground : colors.primaryForeground}
                 />
               }
               onPress={() => void handleToggleActive()}
@@ -469,7 +469,7 @@ export default function ProductDetailScreen() {
             <Text style={[typography.caption, { color: colors.mutedForeground }]}>
               Unit price
             </Text>
-            <Text
+            <Text numberOfLines={1} adjustsFontSizeToFit
               style={[
                 typography.titleSm,
                 typography.tabular,
@@ -493,7 +493,7 @@ export default function ProductDetailScreen() {
             <Text style={[typography.caption, { color: colors.mutedForeground }]}>
               Cost price
             </Text>
-            <Text
+            <Text numberOfLines={1} adjustsFontSizeToFit
               style={[
                 typography.titleSm,
                 typography.tabular,
@@ -535,7 +535,7 @@ export default function ProductDetailScreen() {
             <Text style={[typography.caption, { color: colors.mutedForeground }]}>
               Stock value
             </Text>
-            <Text
+            <Text numberOfLines={1} adjustsFontSizeToFit
               style={[
                 typography.titleSm,
                 typography.tabular,
@@ -610,7 +610,7 @@ export default function ProductDetailScreen() {
               size="sm"
               style={{ flex: 1 }}
               disabled={product.stockQuantity <= 0}
-              leftIcon={<ShoppingCart size={14} color="#FFFFFF" />}
+              leftIcon={<ShoppingCart size={14} color={colors.primaryForeground} />}
               onPress={() =>
                 router.push({
                   pathname: "/sales/new",
@@ -681,7 +681,7 @@ export default function ProductDetailScreen() {
         ) : (
           <View>
             {recentSales.map((sale, idx) => (
-              <Pressable
+              <Pressable accessibilityRole="button"
                 key={sale.id}
                 onPress={() =>
                   router.push({
@@ -718,7 +718,7 @@ export default function ProductDetailScreen() {
                 </View>
 
                 <View style={{ alignItems: "flex-end" }}>
-                  <Text
+                  <Text numberOfLines={1} adjustsFontSizeToFit
                     style={[
                       typography.bodySemibold,
                       typography.tabular,

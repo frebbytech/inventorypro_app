@@ -6,7 +6,7 @@ export function LoadingState({ message = "Loading..." }: { message?: string }) {
   const { theme } = useTheme();
   return (
     <View style={[styles.container, { backgroundColor: theme.colors.background }]}>
-      <ActivityIndicator size="large" color={theme.colors.primary} />
+      <ActivityIndicator size="large" color={theme.colors.primaryText} />
       <Text
         style={[
           theme.typography.body,

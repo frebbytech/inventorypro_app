@@ -14,6 +14,7 @@ import {
 import { isPlaceholderSecret } from "@/lib/env-secrets";
 import { isPrivateOrLoopbackHost } from "@/lib/network-hosts";
 import type { PlatformMobileServerConfig } from "@/types/super-admin";
+import { getImagesDir } from "@/lib/local-images";
 
 export interface DatabaseProbeResult {
   connected: boolean;
@@ -173,7 +174,7 @@ async function probeUploadsWritability(): Promise<{
   uploadsPath: string;
   error?: string;
 }> {
-  const uploadsPath = path.join(process.cwd(), "public", "images");
+  const uploadsPath = getImagesDir();
   try {
     await fsp.mkdir(uploadsPath, { recursive: true });
     await fsp.access(uploadsPath, fs.constants.W_OK);

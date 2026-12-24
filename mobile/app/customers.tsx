@@ -200,7 +200,7 @@ export default function CustomersDirectoryScreen() {
               leftIcon={<Search size={18} color={colors.mutedForeground} />}
               rightSlot={
                 query.length > 0 ? (
-                  <Pressable onPress={() => setQuery("")} hitSlop={8}>
+                  <Pressable accessibilityRole="button" accessibilityLabel="Clear search" onPress={() => setQuery("")} hitSlop={14}>
                     <X size={16} color={colors.mutedForeground} />
                   </Pressable>
                 ) : null
@@ -209,7 +209,7 @@ export default function CustomersDirectoryScreen() {
           </View>
           <Button
             title="Add"
-            leftIcon={<Plus size={16} color="#FFFFFF" />}
+            leftIcon={<Plus size={16} color={colors.primaryForeground} />}
             onPress={openCreateModal}
           />
         </View>
@@ -227,7 +227,7 @@ export default function CustomersDirectoryScreen() {
           ]}
         >
           <View style={styles.summaryItem}>
-            <Users size={15} color={colors.primary} />
+            <Users size={15} color={colors.primaryText} />
             <Text
               style={[
                 typography.caption,
@@ -243,7 +243,7 @@ export default function CustomersDirectoryScreen() {
             style={[
               typography.caption,
               typography.tabular,
-              { color: colors.primary, fontFamily: fontFamilies.semibold },
+              { color: colors.primaryText, fontFamily: fontFamilies.semibold },
             ]}
           >
             {formatCurrency(stats.totalSpend, currency)}
@@ -297,7 +297,7 @@ export default function CustomersDirectoryScreen() {
 
             return (
               <Card>
-                <Pressable
+                <Pressable accessibilityRole="button"
                   onPress={() =>
                     router.push({
                       pathname: "/customer/[id]",
@@ -326,7 +326,7 @@ export default function CustomersDirectoryScreen() {
                         <Text
                           style={[
                             typography.bodySemibold,
-                            { color: colors.primary, fontFamily: fontFamilies.bold },
+                            { color: colors.primaryText, fontFamily: fontFamilies.bold },
                           ]}
                         >
                           {initials}
@@ -408,37 +408,39 @@ export default function CustomersDirectoryScreen() {
                       </View>
                     ) : null}
                   </View>
-
-                  <View
+                </Pressable>
+                <View
+                  style={[
+                    styles.cardFooterRow,
+                    {
+                      borderTopColor: colors.border,
+                      paddingTop: spacing.sm,
+                      paddingHorizontal: spacing.base,
+                      paddingBottom: spacing.base,
+                    },
+                  ]}
+                >
+                  <Text
+                    numberOfLines={1}
                     style={[
-                      styles.cardFooterRow,
-                      {
-                        borderTopColor: colors.border,
-                        paddingTop: spacing.sm,
-                      },
+                      typography.micro,
+                      { color: colors.mutedForeground, flex: 1 },
                     ]}
                   >
-                    <Text
-                      numberOfLines={1}
-                      style={[
-                        typography.micro,
-                        { color: colors.mutedForeground, flex: 1 },
-                      ]}
-                    >
-                      {item.lastOrderAt
-                        ? `Last order ${formatDateTime(item.lastOrderAt)}`
-                        : `Added ${formatDateTime(item.createdAt)}`}
-                    </Text>
+                    {item.lastOrderAt
+                      ? `Last order ${formatDateTime(item.lastOrderAt)}`
+                      : `Added ${formatDateTime(item.createdAt)}`}
+                  </Text>
 
-                    <Button
-                      title="Edit"
-                      variant="outline"
-                      size="sm"
-                      leftIcon={<Edit3 size={13} color={colors.foreground} />}
-                      onPress={() => openEditModal(item)}
-                    />
-                  </View>
-                </Pressable>
+                  <Button
+                    title="Edit"
+                    accessibilityLabel={`Edit ${item.name}`}
+                    variant="outline"
+                    size="sm"
+                    leftIcon={<Edit3 size={13} color={colors.foreground} />}
+                    onPress={() => openEditModal(item)}
+                  />
+                </View>
               </Card>
             );
           }}
@@ -463,7 +465,7 @@ export default function CustomersDirectoryScreen() {
                   <Button
                     title="Add Customer"
                     size="sm"
-                    leftIcon={<Plus size={14} color="#FFFFFF" />}
+                    leftIcon={<Plus size={14} color={colors.primaryForeground} />}
                     onPress={openCreateModal}
                   />
                 )
@@ -503,7 +505,7 @@ export default function CustomersDirectoryScreen() {
                 <Text style={[typography.titleSm, { color: colors.foreground }]}>
                   {editingCustomer ? "Edit Customer" : "New Customer"}
                 </Text>
-                <Pressable onPress={() => setModalOpen(false)} hitSlop={8}>
+                <Pressable accessibilityRole="button" accessibilityLabel="Close" onPress={() => setModalOpen(false)} hitSlop={12}>
                   <X size={20} color={colors.mutedForeground} />
                 </Pressable>
               </View>
@@ -541,7 +543,7 @@ export default function CustomersDirectoryScreen() {
                 >
                   Full Name *
                 </Text>
-                <Input
+                <Input accessibilityLabel="Full Name"
                   value={nameInput}
                   onChangeText={setNameInput}
                   placeholder="e.g. Kwame Boateng"
@@ -559,7 +561,7 @@ export default function CustomersDirectoryScreen() {
                 >
                   Phone Number
                 </Text>
-                <Input
+                <Input accessibilityLabel="Phone Number"
                   value={phoneInput}
                   onChangeText={setPhoneInput}
                   placeholder="e.g. +233 24 000 0000"
@@ -576,7 +578,7 @@ export default function CustomersDirectoryScreen() {
                 >
                   Email Address
                 </Text>
-                <Input
+                <Input accessibilityLabel="Email Address"
                   value={emailInput}
                   onChangeText={setEmailInput}
                   placeholder="customer@example.com"
@@ -594,14 +596,14 @@ export default function CustomersDirectoryScreen() {
                 >
                   Address
                 </Text>
-                <Input
+                <Input accessibilityLabel="Address"
                   value={addressInput}
                   onChangeText={setAddressInput}
                   placeholder="Street, neighborhood, or city..."
                   multiline
                   numberOfLines={2}
                   containerStyle={{
-                    height: 68,
+                    minHeight: 68,
                     alignItems: "flex-start",
                     paddingVertical: 10,
                   }}

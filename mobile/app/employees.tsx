@@ -206,7 +206,7 @@ export default function EmployeesScreen() {
               leftIcon={<Search size={18} color={colors.mutedForeground} />}
               rightSlot={
                 query.length > 0 ? (
-                  <Pressable onPress={() => setQuery("")} hitSlop={8}>
+                  <Pressable accessibilityRole="button" accessibilityLabel="Clear search" onPress={() => setQuery("")} hitSlop={14}>
                     <X size={16} color={colors.mutedForeground} />
                   </Pressable>
                 ) : null
@@ -216,7 +216,7 @@ export default function EmployeesScreen() {
           {isAdmin ? (
             <Button
               title="Add"
-              leftIcon={<Plus size={16} color="#FFFFFF" />}
+              leftIcon={<Plus size={16} color={colors.primaryForeground} />}
               onPress={openCreateModal}
             />
           ) : null}
@@ -235,7 +235,7 @@ export default function EmployeesScreen() {
           ]}
         >
           <View style={styles.summaryItem}>
-            <Users size={15} color={colors.primary} />
+            <Users size={15} color={colors.primaryText} />
             <Text
               style={[
                 typography.caption,
@@ -250,7 +250,7 @@ export default function EmployeesScreen() {
             style={[
               typography.caption,
               typography.tabular,
-              { color: colors.primary, fontFamily: fontFamilies.semibold },
+              { color: colors.primaryText, fontFamily: fontFamilies.semibold },
             ]}
           >
             {formatCurrency(stats.totalRevenue, currency)}
@@ -304,7 +304,7 @@ export default function EmployeesScreen() {
 
             return (
               <Card>
-                <Pressable
+                <Pressable accessibilityRole="button"
                   onPress={() =>
                     router.push({
                       pathname: "/employee/[id]",
@@ -339,7 +339,7 @@ export default function EmployeesScreen() {
                             {
                               color:
                                 item.role === "admin"
-                                  ? colors.primary
+                                  ? colors.primaryText
                                   : colors.foreground,
                               fontFamily: fontFamilies.bold,
                             },
@@ -468,7 +468,7 @@ export default function EmployeesScreen() {
                           typography.caption,
                           typography.tabular,
                           {
-                            color: colors.primary,
+                            color: colors.primaryText,
                             fontFamily: fontFamilies.bold,
                           },
                         ]}
@@ -514,7 +514,7 @@ export default function EmployeesScreen() {
                   <Button
                     title="Add Team Member"
                     size="sm"
-                    leftIcon={<Plus size={14} color="#FFFFFF" />}
+                    leftIcon={<Plus size={14} color={colors.primaryForeground} />}
                     onPress={openCreateModal}
                   />
                 ) : undefined
@@ -554,7 +554,7 @@ export default function EmployeesScreen() {
                 <Text style={[typography.titleSm, { color: colors.foreground }]}>
                   New Team Member
                 </Text>
-                <Pressable onPress={() => setModalOpen(false)} hitSlop={8}>
+                <Pressable accessibilityRole="button" accessibilityLabel="Close" onPress={() => setModalOpen(false)} hitSlop={12}>
                   <X size={20} color={colors.mutedForeground} />
                 </Pressable>
               </View>
@@ -596,7 +596,7 @@ export default function EmployeesScreen() {
                   >
                     First Name *
                   </Text>
-                  <Input
+                  <Input accessibilityLabel="First Name"
                     value={firstnameInput}
                     onChangeText={setFirstnameInput}
                     placeholder="Akosua"
@@ -616,7 +616,7 @@ export default function EmployeesScreen() {
                   >
                     Last Name
                   </Text>
-                  <Input
+                  <Input accessibilityLabel="Last Name"
                     value={lastnameInput}
                     onChangeText={setLastnameInput}
                     placeholder="Mensah"
@@ -634,7 +634,7 @@ export default function EmployeesScreen() {
                 >
                   Username *
                 </Text>
-                <Input
+                <Input accessibilityLabel="Username"
                   value={usernameInput}
                   onChangeText={setUsernameInput}
                   placeholder="e.g. akosua"
@@ -652,7 +652,7 @@ export default function EmployeesScreen() {
                 >
                   Email Address *
                 </Text>
-                <Input
+                <Input accessibilityLabel="Email Address"
                   value={emailInput}
                   onChangeText={setEmailInput}
                   placeholder="staff@store.com"
@@ -670,7 +670,7 @@ export default function EmployeesScreen() {
                 >
                   Phone Number
                 </Text>
-                <Input
+                <Input accessibilityLabel="Phone Number"
                   value={phoneInput}
                   onChangeText={setPhoneInput}
                   placeholder="+233 ..."
@@ -688,7 +688,7 @@ export default function EmployeesScreen() {
                   Role
                 </Text>
                 <View style={styles.rowTwoCol}>
-                  <Pressable
+                  <Pressable accessibilityRole="button" accessibilityState={{ selected: roleInput === "member" }}
                     onPress={() => setRoleInput("member")}
                     style={[
                       styles.roleBtn,
@@ -710,7 +710,7 @@ export default function EmployeesScreen() {
                           fontFamily: fontFamilies.semibold,
                           color:
                             roleInput === "member"
-                              ? colors.primary
+                              ? colors.primaryText
                               : colors.mutedForeground,
                         },
                       ]}
@@ -718,7 +718,7 @@ export default function EmployeesScreen() {
                       Cashier / Member
                     </Text>
                   </Pressable>
-                  <Pressable
+                  <Pressable accessibilityRole="button" accessibilityState={{ selected: roleInput === "admin" }}
                     onPress={() => setRoleInput("admin")}
                     style={[
                       styles.roleBtn,
@@ -737,7 +737,7 @@ export default function EmployeesScreen() {
                       size={14}
                       color={
                         roleInput === "admin"
-                          ? colors.primary
+                          ? colors.primaryText
                           : colors.mutedForeground
                       }
                     />
@@ -748,7 +748,7 @@ export default function EmployeesScreen() {
                           fontFamily: fontFamilies.semibold,
                           color:
                             roleInput === "admin"
-                              ? colors.primary
+                              ? colors.primaryText
                               : colors.mutedForeground,
                         },
                       ]}
@@ -768,7 +768,7 @@ export default function EmployeesScreen() {
                 >
                   Initial Password *
                 </Text>
-                <Input
+                <Input accessibilityLabel="Initial Password"
                   value={passwordInput}
                   onChangeText={setPasswordInput}
                   placeholder="At least 6 characters"
@@ -884,7 +884,7 @@ const styles = StyleSheet.create({
   },
   roleBtn: {
     flex: 1,
-    height: 40,
+    minHeight: 44,
     borderWidth: 1,
     flexDirection: "row",
     gap: 6,

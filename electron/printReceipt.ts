@@ -11,9 +11,8 @@ export async function printReceipt(
   // Create an offscreen window to optimize performance and prevent visual flickering
   const printWin = new BrowserWindow({
     show: false,
-    webPreferences: {
-      offscreen: true,
-    },
+    // A receipt is plain text and pictures. It has product names in it, so it runs no scripts.
+    webPreferences: { offscreen: true, javascript: false },
   });
 
   try {
@@ -69,68 +68,3 @@ export async function printReceipt(
     }, 2000);
   }
 }
-
-// // main/printReceipt.ts
-// import { BrowserWindow } from "electron";
-// import { PrintOptions } from "./types/printer";
-// import ca from "zod/v4/locales/ca.cjs";
-// import { log } from "./log";
-
-// export async function printReceipt(
-//   html: string,
-//   printerName: string,
-//   options: PrintOptions,
-// ): Promise<void> {
-//   const printWin = new BrowserWindow({
-//     show: false,
-//     webPreferences: {
-//       offscreen: false,
-//     },
-//   });
-
-//   try {
-//      log(`print started for printer: ${printerName}`);
-//      log(`width: ${options.width}, height: ${options.height}`);
-
-//      await printWin.loadURL(
-//   "data:text/html;charset=UTF-8," + encodeURIComponent("<h1>Test</h1><p>Hello</p>")
-// );
-//     // await printWin.loadURL(
-//     //   "data:text/html;charset=UTF-8," + encodeURIComponent(html),
-//     // );
-
-//     await new Promise<void>((resolve, reject) => {
-//       printWin.webContents.print(
-//         {
-//           silent: true,
-//           deviceName: printerName,
-//           printBackground: true,
-//           margins: { marginType: "none" },
-//           pageSize: {
-//             width: options.width,
-//             height: options.height,
-//           },
-//         },
-//         (success: boolean, failureReason: string) => {
-//           log(`print completed for printer: ${printerName}, success: ${success}, failureReason: ${failureReason}`);
-//           if (!success) {
-//             log(`Failed to print receipt for printer: ${printerName}, reason: ${failureReason}`);
-//             reject(new Error(failureReason));
-//             return;
-//           }
-//           resolve();
-//         },
-//       );
-//     });
-//   }
-//   //  catch (error: any) {
-//   //   log(`Error printing receipt: ${error.message}`);
-//   //   // throw error;
-//   // }
-//    finally {
-//     // always destroy, even if print failed
-//     if (!printWin.isDestroyed()) {
-//       printWin.destroy();
-//     }
-//   }
-// }

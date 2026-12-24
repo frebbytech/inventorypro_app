@@ -45,6 +45,7 @@ import {
   getStoredPrinterConfig,
   setStoredPrinterConfig,
 } from "@/api/tokenStorage";
+import { LegalLinks } from "@/components/LegalLinks";
 import { InlineErrorBanner } from "@/components/InlineErrorBanner";
 import {
   Badge,
@@ -65,6 +66,7 @@ import {
   normalizeHexColor,
   useTheme,
   type ThemePreference,
+  getContrastingForeground,
 } from "@/theme";
 import {
   DEFAULT_WEEKLY_SCHEDULE,
@@ -1344,7 +1346,7 @@ export default function SettingsScreen() {
                       },
                     ]}
                   >
-                    <Building2 size={18} color={colors.primary} />
+                    <Building2 size={18} color={colors.primaryText} />
                   </View>
                   <View style={{ flex: 1 }}>
                     <CardTitle>Business & Receipt Setup</CardTitle>
@@ -1369,7 +1371,7 @@ export default function SettingsScreen() {
                   >
                     Business name *
                   </Text>
-                  <Input
+                  <Input accessibilityLabel="Business name"
                     value={storeName}
                     editable={!isReadOnlyStoreAdmin}
                     onChangeText={(text) => {
@@ -1397,7 +1399,7 @@ export default function SettingsScreen() {
                   >
                     Store address *
                   </Text>
-                  <Input
+                  <Input accessibilityLabel="Store address"
                     value={storeAddress}
                     editable={!isReadOnlyStoreAdmin}
                     onChangeText={(text) => {
@@ -1416,7 +1418,7 @@ export default function SettingsScreen() {
                       />
                     }
                     containerStyle={{
-                      height: 84,
+                      minHeight: 84,
                       alignItems: "flex-start",
                       paddingVertical: 10,
                     }}
@@ -1436,7 +1438,7 @@ export default function SettingsScreen() {
                   >
                     Phone number
                   </Text>
-                  <Input
+                  <Input accessibilityLabel="Phone number"
                     value={storePhone}
                     editable={!isReadOnlyStoreAdmin}
                     onChangeText={(text) => {
@@ -1462,7 +1464,7 @@ export default function SettingsScreen() {
                   >
                     Email address
                   </Text>
-                  <Input
+                  <Input accessibilityLabel="Email address"
                     value={storeEmail}
                     editable={!isReadOnlyStoreAdmin}
                     onChangeText={(text) => {
@@ -1494,7 +1496,7 @@ export default function SettingsScreen() {
                     {CURRENCY_OPTIONS.map((code) => {
                       const selected = currency === code;
                       return (
-                        <Pressable
+                        <Pressable accessibilityRole="button" accessibilityState={{ selected: selected }}
                           key={code}
                           disabled={isReadOnlyStoreAdmin}
                           onPress={() => {
@@ -1521,7 +1523,7 @@ export default function SettingsScreen() {
                               typography.caption,
                               {
                                 color: selected
-                                  ? colors.primary
+                                  ? colors.primaryText
                                   : colors.foreground,
                                 fontFamily: selected
                                   ? fontFamilies.bold
@@ -1550,7 +1552,7 @@ export default function SettingsScreen() {
                     >
                       Tax rate (%)
                     </Text>
-                    <Input
+                    <Input accessibilityLabel="Tax rate (%)"
                       value={taxPercentText}
                       editable={!isReadOnlyStoreAdmin}
                       onChangeText={(text) => {
@@ -1578,7 +1580,7 @@ export default function SettingsScreen() {
                     >
                       Low-stock threshold
                     </Text>
-                    <Input
+                    <Input accessibilityLabel="Low-stock threshold"
                       value={stockThresholdText}
                       editable={!isReadOnlyStoreAdmin}
                       onChangeText={(text) => {
@@ -1616,7 +1618,7 @@ export default function SettingsScreen() {
                         flex: 1,
                       }}
                     >
-                      <Printer size={16} color={colors.primary} />
+                      <Printer size={16} color={colors.primaryText} />
                       <View style={{ flex: 1 }}>
                         <Text
                           style={[
@@ -1636,7 +1638,7 @@ export default function SettingsScreen() {
                         </Text>
                       </View>
                     </View>
-                    <Switch
+                    <Switch accessibilityLabel="Print the receipt after each sale"
                       value={printAfterSale}
                       disabled={isReadOnlyStoreAdmin}
                       onValueChange={(val) => {
@@ -1665,7 +1667,7 @@ export default function SettingsScreen() {
                       {PAPER_SIZE_OPTIONS.map((opt) => {
                         const selected = paperSize === opt.value;
                         return (
-                          <Pressable
+                          <Pressable accessibilityRole="button" accessibilityState={{ selected: selected }}
                             key={opt.value}
                             disabled={isReadOnlyStoreAdmin}
                             onPress={() => {
@@ -1691,7 +1693,7 @@ export default function SettingsScreen() {
                                 typography.caption,
                                 {
                                   color: selected
-                                    ? colors.primary
+                                    ? colors.primaryText
                                     : colors.foreground,
                                   fontFamily: selected
                                     ? fontFamilies.bold
@@ -1784,7 +1786,7 @@ export default function SettingsScreen() {
                       },
                     ]}
                   >
-                    <Printer size={18} color={colors.primary} />
+                    <Printer size={18} color={colors.primaryText} />
                   </View>
                   <View style={{ flex: 1 }}>
                     <CardTitle>Thermal Printer Hardware (ESC/POS)</CardTitle>
@@ -1820,7 +1822,7 @@ export default function SettingsScreen() {
                       const selected = printerTransport === opt.value;
                       const IconComp = opt.icon;
                       return (
-                        <Pressable
+                        <Pressable accessibilityRole="button" accessibilityState={{ selected: selected }}
                           key={opt.value}
                           onPress={() => {
                             void hapticLight();
@@ -1846,7 +1848,7 @@ export default function SettingsScreen() {
                           <IconComp
                             size={14}
                             color={
-                              selected ? colors.primary : colors.mutedForeground
+                              selected ? colors.primaryText : colors.mutedForeground
                             }
                           />
                           <Text
@@ -1854,7 +1856,7 @@ export default function SettingsScreen() {
                               typography.caption,
                               {
                                 color: selected
-                                  ? colors.primary
+                                  ? colors.primaryText
                                   : colors.foreground,
                                 fontFamily: selected
                                   ? fontFamilies.bold
@@ -1884,7 +1886,7 @@ export default function SettingsScreen() {
                       >
                         Printer IP / Host *
                       </Text>
-                      <Input
+                      <Input accessibilityLabel="Printer IP / Host"
                         value={printerHost}
                         onChangeText={(txt) => {
                           setPrinterHost(txt);
@@ -1912,7 +1914,7 @@ export default function SettingsScreen() {
                       >
                         TCP Port
                       </Text>
-                      <Input
+                      <Input accessibilityLabel="TCP Port"
                         value={printerPortText}
                         onChangeText={(txt) => {
                           setPrinterPortText(txt.replace(/[^0-9]/g, ""));
@@ -1940,7 +1942,7 @@ export default function SettingsScreen() {
                         >
                           Printer Name
                         </Text>
-                        <Input
+                        <Input accessibilityLabel="Printer Name"
                           value={printerBtName}
                           onChangeText={(txt) => {
                             setPrinterBtName(txt);
@@ -1961,7 +1963,7 @@ export default function SettingsScreen() {
                         >
                           MAC / Device ID *
                         </Text>
-                        <Input
+                        <Input accessibilityLabel="MAC / Device ID"
                           value={printerBtAddress}
                           onChangeText={(txt) => {
                             setPrinterBtAddress(txt);
@@ -1998,7 +2000,7 @@ export default function SettingsScreen() {
                             printerBtAddress.toLowerCase() ===
                             dev.address.toLowerCase();
                           return (
-                            <Pressable
+                            <Pressable accessibilityRole="button" accessibilityState={{ selected: isSelected }}
                               key={dev.address}
                               onPress={() => {
                                 setPrinterBtName(dev.name);
@@ -2033,7 +2035,7 @@ export default function SettingsScreen() {
                                 {dev.name} ({dev.address})
                               </Text>
                               {isSelected ? (
-                                <Check size={14} color={colors.primary} />
+                                <Check size={14} color={colors.primaryText} />
                               ) : null}
                             </Pressable>
                           );
@@ -2075,7 +2077,7 @@ export default function SettingsScreen() {
                           Send ESC/POS partial cut command after footer
                         </Text>
                       </View>
-                      <Switch
+                      <Switch accessibilityLabel="Cut the paper automatically"
                         value={printerAutoCut}
                         onValueChange={setPrinterAutoCut}
                         trackColor={{
@@ -2105,7 +2107,7 @@ export default function SettingsScreen() {
                           Pulse RJ11 cash drawer connected to thermal printer
                         </Text>
                       </View>
-                      <Switch
+                      <Switch accessibilityLabel="Open the cash drawer"
                         value={printerOpenCashDrawer}
                         onValueChange={setPrinterOpenCashDrawer}
                         trackColor={{
@@ -2147,7 +2149,7 @@ export default function SettingsScreen() {
                         color={
                           printerFeedback.type === "success"
                             ? colors.successText
-                            : colors.primary
+                            : colors.primaryText
                         }
                       />
                     )}
@@ -2207,7 +2209,7 @@ export default function SettingsScreen() {
                       },
                     ]}
                   >
-                    <Bell size={18} color={colors.primary} />
+                    <Bell size={18} color={colors.primaryText} />
                   </View>
                   <View style={{ flex: 1 }}>
                     <CardTitle>Alerts & End-of-Day Reports</CardTitle>
@@ -2286,7 +2288,7 @@ export default function SettingsScreen() {
                           {row.desc}
                         </Text>
                       </View>
-                      <Switch
+                      <Switch accessibilityLabel={row.label}
                         value={row.value}
                         disabled={isReadOnlyStoreAdmin}
                         onValueChange={(next) => {
@@ -2326,7 +2328,7 @@ export default function SettingsScreen() {
                         flex: 1,
                       }}
                     >
-                      <Users size={16} color={colors.primary} />
+                      <Users size={16} color={colors.primaryText} />
                       <View style={{ flex: 1 }}>
                         <Text
                           style={[
@@ -2347,7 +2349,7 @@ export default function SettingsScreen() {
                         </Text>
                       </View>
                     </View>
-                    <Switch
+                    <Switch accessibilityLabel="Alert admins about each sale"
                       value={memberSaleAlertEnabled}
                       disabled={isReadOnlyStoreAdmin}
                       onValueChange={(next) => {
@@ -2411,7 +2413,7 @@ export default function SettingsScreen() {
                                 {ch.desc}
                               </Text>
                             </View>
-                            <Switch
+                            <Switch accessibilityLabel={ch.label}
                               value={checked}
                               disabled={isReadOnlyStoreAdmin}
                               onValueChange={(next) => {
@@ -2482,7 +2484,7 @@ export default function SettingsScreen() {
                         flex: 1,
                       }}
                     >
-                      <Smartphone size={16} color={colors.primary} />
+                      <Smartphone size={16} color={colors.primaryText} />
                       <View style={{ flex: 1 }}>
                         <Text
                           style={[
@@ -2624,7 +2626,7 @@ export default function SettingsScreen() {
                         flex: 1,
                       }}
                     >
-                      <Volume2 size={16} color={colors.primary} />
+                      <Volume2 size={16} color={colors.primaryText} />
                       <View style={{ flex: 1 }}>
                         <Text
                           style={[
@@ -2644,7 +2646,7 @@ export default function SettingsScreen() {
                         </Text>
                       </View>
                     </View>
-                    <Switch
+                    <Switch accessibilityLabel="Low stock sound"
                       value={stockAudioAlert}
                       disabled={isReadOnlyStoreAdmin}
                       onValueChange={(val) => {
@@ -2670,7 +2672,7 @@ export default function SettingsScreen() {
                       {AUDIO_TONE_OPTIONS.map((tone) => {
                         const selected = stockAudioTone === tone.value;
                         return (
-                          <Pressable
+                          <Pressable accessibilityRole="button" accessibilityState={{ selected: selected }}
                             key={tone.value}
                             disabled={isReadOnlyStoreAdmin}
                             onPress={() => {
@@ -2696,7 +2698,7 @@ export default function SettingsScreen() {
                                 typography.caption,
                                 {
                                   color: selected
-                                    ? colors.primary
+                                    ? colors.primaryText
                                     : colors.foreground,
                                   fontFamily: selected
                                     ? fontFamilies.bold
@@ -2726,7 +2728,7 @@ export default function SettingsScreen() {
                         const selected =
                           Math.abs(stockAudioVolume - vol.value) < 0.05;
                         return (
-                          <Pressable
+                          <Pressable accessibilityRole="button" accessibilityState={{ selected: selected }}
                             key={vol.label}
                             disabled={isReadOnlyStoreAdmin}
                             onPress={() => {
@@ -2752,7 +2754,7 @@ export default function SettingsScreen() {
                                 typography.caption,
                                 {
                                   color: selected
-                                    ? colors.primary
+                                    ? colors.primaryText
                                     : colors.foreground,
                                   fontFamily: selected
                                     ? fontFamilies.bold
@@ -2801,7 +2803,7 @@ export default function SettingsScreen() {
                         Send daily revenue & profit digest at store close
                       </Text>
                     </View>
-                    <Switch
+                    <Switch accessibilityLabel="Daily sales report"
                       value={eodReportEnabled}
                       disabled={isReadOnlyStoreAdmin}
                       onValueChange={(val) => {
@@ -2846,7 +2848,7 @@ export default function SettingsScreen() {
                     >
                       Admin EOD Email
                     </Text>
-                    <Input
+                    <Input accessibilityLabel="Admin EOD Email"
                       value={eodAdminEmail}
                       editable={!isReadOnlyStoreAdmin}
                       onChangeText={(t) => {
@@ -2870,7 +2872,7 @@ export default function SettingsScreen() {
                     >
                       Admin EOD Phone (SMS)
                     </Text>
-                    <Input
+                    <Input accessibilityLabel="Admin EOD Phone (SMS)"
                       value={eodAdminPhone}
                       editable={!isReadOnlyStoreAdmin}
                       onChangeText={(t) => {
@@ -2998,7 +3000,7 @@ export default function SettingsScreen() {
                       },
                     ]}
                   >
-                    <Clock size={18} color={colors.primary} />
+                    <Clock size={18} color={colors.primaryText} />
                   </View>
                   <View style={{ flex: 1 }}>
                     <CardTitle>Business Hours</CardTitle>
@@ -3056,7 +3058,7 @@ export default function SettingsScreen() {
                       Override daily schedule when store stays open all day
                     </Text>
                   </View>
-                  <Switch
+                  <Switch accessibilityLabel="Open 24 hours, every day"
                     value={business247}
                     disabled={isReadOnlyStoreAdmin}
                     onValueChange={(val) => {
@@ -3188,7 +3190,7 @@ export default function SettingsScreen() {
                             label={day.closed ? "Closed" : "Open"}
                             variant={day.closed ? "secondary" : "success"}
                           />
-                          <Switch
+                          <Switch accessibilityLabel={`Open on ${day.label}`}
                             value={!day.closed}
                             disabled={isReadOnlyStoreAdmin}
                             onValueChange={(isOpen) => {
@@ -3293,7 +3295,7 @@ export default function SettingsScreen() {
                     multiline
                     numberOfLines={3}
                     containerStyle={{
-                      height: 80,
+                      minHeight: 80,
                       alignItems: "flex-start",
                       paddingVertical: 10,
                     }}
@@ -3378,7 +3380,7 @@ export default function SettingsScreen() {
                         },
                       ]}
                     >
-                      <Palette size={18} color={colors.primary} />
+                      <Palette size={18} color={colors.primaryText} />
                     </View>
                     <View style={{ flex: 1 }}>
                       <CardTitle>Appearance</CardTitle>
@@ -3443,7 +3445,7 @@ export default function SettingsScreen() {
                                 size={14}
                                 color={
                                   selected
-                                    ? colors.primary
+                                    ? colors.primaryText
                                     : colors.mutedForeground
                                 }
                               />
@@ -3452,7 +3454,7 @@ export default function SettingsScreen() {
                                   typography.caption,
                                   {
                                     color: selected
-                                      ? colors.primary
+                                      ? colors.primaryText
                                       : colors.foreground,
                                     fontFamily: selected
                                       ? fontFamilies.bold
@@ -3511,7 +3513,7 @@ export default function SettingsScreen() {
                       {ACCENT_PRESETS.map((preset) => {
                         const selected = accentColor === preset.hex;
                         return (
-                          <Pressable
+                          <Pressable accessibilityRole="button"
                             key={preset.hex}
                             onPress={() => handleSelectAccent(preset.hex)}
                             accessibilityLabel={`${preset.label} accent color`}
@@ -3526,7 +3528,7 @@ export default function SettingsScreen() {
                               },
                             ]}
                           >
-                            {selected ? <Check size={16} color="#FFFFFF" /> : null}
+                            {selected ? <Check size={16} color={getContrastingForeground(preset.hex)} /> : null}
                           </Pressable>
                         );
                       })}
@@ -3661,7 +3663,7 @@ export default function SettingsScreen() {
                       },
                     ]}
                   >
-                    <ShieldCheck size={18} color={colors.primary} />
+                    <ShieldCheck size={18} color={colors.primaryText} />
                   </View>
                   <View style={{ flex: 1 }}>
                     <Text
@@ -3686,6 +3688,7 @@ export default function SettingsScreen() {
               </Card>
             </>
           ) : null}
+          <LegalLinks />
         </ScrollView>
       </KeyboardAvoidingView>
     </View>
@@ -3744,6 +3747,8 @@ const styles = StyleSheet.create({
     gap: 8,
   },
   currencyChip: {
+    minHeight: 44,
+    justifyContent: "center",
     borderWidth: 1,
     paddingHorizontal: 14,
     paddingVertical: 8,
@@ -3842,8 +3847,8 @@ const styles = StyleSheet.create({
     marginTop: 2,
   },
   swatchButton: {
-    width: 36,
-    height: 36,
+    width: 44,
+    height: 44,
     borderRadius: 9999,
     borderWidth: 2,
     alignItems: "center",
