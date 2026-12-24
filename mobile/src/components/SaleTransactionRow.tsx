@@ -35,7 +35,7 @@ export function SaleTransactionRow({
       : colors.danger;
 
   return (
-    <Pressable
+    <Pressable accessibilityRole="button"
       onPress={onPress}
       style={({ pressed }) => [
         {
@@ -57,7 +57,7 @@ export function SaleTransactionRow({
                   },
                 ]}
               >
-                <Receipt size={16} color={colors.primary} />
+                <Receipt size={16} color={colors.primaryText} />
               </View>
               <View style={styles.metaCol}>
                 <Text

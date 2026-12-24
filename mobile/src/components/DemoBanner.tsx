@@ -72,7 +72,7 @@ export function DemoBanner({
   const renderSyncChip = () => {
     if (workspaceMode === "mobile_only") {
       return (
-        <Pressable
+        <Pressable accessibilityRole="button"
           onPress={() => router.push("/(tabs)/account")}
           accessibilityLabel="Mobile-Only workspace mode"
           style={({ pressed }) => [
@@ -273,10 +273,12 @@ export function DemoBanner({
         onRequestClose={() => setMenuOpen(false)}
       >
         <Pressable
+          accessible={false}
           style={styles.menuBackdrop}
           onPress={() => setMenuOpen(false)}
         >
           <Pressable
+            accessible={false}
             onPress={() => {}}
             style={[
               styles.dropdownCard,
@@ -328,7 +330,7 @@ export function DemoBanner({
 
             {/* Navigation Items */}
             <View style={{ padding: 6, gap: 2 }}>
-              <Pressable
+              <Pressable accessibilityRole="button"
                 onPress={() => navigateAndClose("/(tabs)/account")}
                 style={({ pressed }) => [
                   styles.menuItem,
@@ -346,7 +348,7 @@ export function DemoBanner({
                 </Text>
               </Pressable>
 
-              <Pressable
+              <Pressable accessibilityRole="button"
                 onPress={() => navigateAndClose("/notifications")}
                 style={({ pressed }) => [
                   styles.menuItem,
@@ -370,7 +372,7 @@ export function DemoBanner({
                     style={[
                       typography.micro,
                       {
-                        color: colors.primary,
+                        color: colors.primaryText,
                         fontFamily: fontFamilies.bold,
                       },
                     ]}
@@ -380,7 +382,7 @@ export function DemoBanner({
                 ) : null}
               </Pressable>
 
-              <Pressable
+              <Pressable accessibilityRole="button"
                 onPress={() => navigateAndClose("/security")}
                 style={({ pressed }) => [
                   styles.menuItem,
@@ -399,7 +401,7 @@ export function DemoBanner({
               </Pressable>
 
               {workspaceMode === "synced" ? (
-                <Pressable
+                <Pressable accessibilityRole="button"
                   onPress={() => navigateAndClose("/sync-queue")}
                   style={({ pressed }) => [
                     styles.menuItem,
@@ -426,7 +428,7 @@ export function DemoBanner({
                           color:
                             conflictOutboxCount > 0
                               ? colors.dangerText
-                              : colors.primary,
+                              : colors.primaryText,
                           fontFamily: fontFamilies.bold,
                         },
                       ]}
@@ -437,7 +439,7 @@ export function DemoBanner({
                 </Pressable>
               ) : null}
 
-              <Pressable
+              <Pressable accessibilityRole="button"
                 onPress={() => navigateAndClose("/settings")}
                 style={({ pressed }) => [
                   styles.menuItem,
@@ -462,7 +464,7 @@ export function DemoBanner({
                   style={[styles.separator, { backgroundColor: colors.border }]}
                 />
                 <View style={{ padding: 6 }}>
-                  <Pressable
+                  <Pressable accessibilityRole="button"
                     onPress={() => {
                       setMenuOpen(false);
                       setLogoutOpen(true);
@@ -522,6 +524,7 @@ const styles = StyleSheet.create({
     gap: 8,
   },
   syncChip: {
+    minHeight: 44,
     flexDirection: "row",
     alignItems: "center",
     gap: 5,
@@ -531,8 +534,8 @@ const styles = StyleSheet.create({
     paddingVertical: 5,
   },
   iconBtn: {
-    width: 36,
-    height: 36,
+    width: 44,
+    height: 44,
     borderRadius: 9999,
     borderWidth: 1,
     alignItems: "center",
@@ -558,8 +561,8 @@ const styles = StyleSheet.create({
     lineHeight: 12,
   },
   avatarBtn: {
-    width: 36,
-    height: 36,
+    width: 44,
+    height: 44,
     borderRadius: 9999,
     borderWidth: 1,
     alignItems: "center",
@@ -583,6 +586,7 @@ const styles = StyleSheet.create({
     width: "100%",
   },
   menuItem: {
+    minHeight: 44,
     flexDirection: "row",
     alignItems: "center",
     gap: 10,

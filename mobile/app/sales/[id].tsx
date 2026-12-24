@@ -22,8 +22,10 @@ import {
 import { useApiClient } from "@/api/ApiProvider";
 import { useAuth } from "@/api/AuthProvider";
 import {
+  getStoredPrinterConfig,
   getStoredReceiptPaperSize,
   setStoredReceiptPaperSize,
+  type StoredThermalPrinterConfig,
 } from "@/api/tokenStorage";
 import { EmptyState } from "@/components/EmptyState";
 import { InlineErrorBanner } from "@/components/InlineErrorBanner";
@@ -59,6 +61,7 @@ import {
   shareReceiptText,
 } from "@/utils/receiptExport";
 import { getStaffPermissions } from "@/utils/permissions";
+import { printReceiptWithHardware } from "@/utils/thermalPrinter";
 
 const REFUND_REASONS = [
   "Customer return",
@@ -99,6 +102,10 @@ export default function ReceiptDetailScreen() {
     type: "success" | "error";
     text: string;
   } | null>(null);
+  const [printerConfig, setPrinterConfig] =
+    useState<StoredThermalPrinterConfig | null>(null);
+  const [hardwareFallbackAvailable, setHardwareFallbackAvailable] =
+    useState(false);
   const autoPrintTriggeredRef = React.useRef(false);
 
   // Refund modal state
@@ -116,6 +123,7 @@ export default function ReceiptDetailScreen() {
         setPaperSize(store.paperSize);
       }
     });
+    void getStoredPrinterConfig().then(setPrinterConfig);
   }, [store?.paperSize]);
 
   const handleChangePaperSize = (nextSize: PaperSize) => {
@@ -151,16 +159,29 @@ export default function ReceiptDetailScreen() {
   }, [loadReceipt]);
 
   const runExportAction = useCallback(
-    async (kind: "share" | "print" | "pdf") => {
+    async (kind: "share" | "print" | "pdf" | "os_print") => {
       if (!receipt || busyAction) return;
       void hapticLight();
-      setBusyAction(kind);
+      setBusyAction(kind === "os_print" ? "print" : kind);
       setFeedback(null);
+      setHardwareFallbackAvailable(false);
       try {
         if (kind === "share") {
           await shareReceiptText(receipt, paperSize);
-        } else if (kind === "print") {
+        } else if (kind === "os_print") {
           await printReceipt(receipt, paperSize);
+        } else if (kind === "print") {
+          const activeCfg = printerConfig ?? (await getStoredPrinterConfig());
+          const printRes = await printReceiptWithHardware(
+            receipt,
+            paperSize,
+            activeCfg,
+          );
+          if (printRes.channel !== "system") {
+            void hapticSuccess();
+            setFeedback({ type: "success", text: printRes.summary });
+            toast.success("Receipt Printed", printRes.summary);
+          }
         } else {
           await exportReceiptPdf(receipt, paperSize);
         }
@@ -170,6 +191,13 @@ export default function ReceiptDetailScreen() {
           fallback: "Unable to complete receipt export action.",
           context: `receipt-detail.export.${kind}`,
         });
+        if (
+          kind === "print" &&
+          printerConfig &&
+          printerConfig.transport !== "system"
+        ) {
+          setHardwareFallbackAvailable(true);
+        }
         setFeedback({
           type: "error",
           text: normalized.userMessage,
@@ -178,7 +206,7 @@ export default function ReceiptDetailScreen() {
         setBusyAction(null);
       }
     },
-    [receipt, busyAction, paperSize],
+    [receipt, busyAction, paperSize, printerConfig, toast],
   );
 
   useEffect(() => {
@@ -496,7 +524,12 @@ export default function ReceiptDetailScreen() {
 
         {/* Quick Receipt Export Actions & Paper Format */}
         <View style={{ gap: spacing.sm }}>
-          <View style={styles.paperFormatRow}>
+          <View
+            style={[
+              styles.paperFormatRow,
+              { flexDirection: "row", justifyContent: "space-between", alignItems: "center" },
+            ]}
+          >
             <Text
               style={[
                 typography.micro,
@@ -508,6 +541,20 @@ export default function ReceiptDetailScreen() {
             >
               PRINT FORMAT: {getReceiptPaperLayout(paperSize).label.toUpperCase()}
             </Text>
+            <Badge
+              label={
+                printerConfig?.transport === "tcp" && paperSize !== "a4"
+                  ? `ESC/POS LAN ${printerConfig.host || "TCP"}`
+                  : printerConfig?.transport === "bluetooth" && paperSize !== "a4"
+                    ? `ESC/POS BT ${printerConfig.bluetoothName || "Printer"}`
+                    : "OS Print"
+              }
+              variant={
+                printerConfig && printerConfig.transport !== "system" && paperSize !== "a4"
+                  ? "secondary"
+                  : "outline"
+              }
+            />
           </View>
           <SegmentedTabs<PaperSize>
             options={PAPER_OPTIONS}
@@ -546,6 +593,15 @@ export default function ReceiptDetailScreen() {
               onPress={() => void runExportAction("pdf")}
             />
           </View>
+          {hardwareFallbackAvailable ? (
+            <Button
+              title="Fallback to OS Print / AirPrint"
+              variant="secondary"
+              size="sm"
+              leftIcon={<Printer size={14} color={colors.foreground} />}
+              onPress={() => void runExportAction("os_print")}
+            />
+          ) : null}
         </View>
 
         {/* Thermal-style Store Receipt & Itemized Breakdown */}
@@ -846,7 +902,7 @@ export default function ReceiptDetailScreen() {
               <Button
                 title="Process Refund"
                 variant="destructive"
-                leftIcon={<RotateCcw size={15} color="#FFFFFF" />}
+                leftIcon={<RotateCcw size={15} color={colors.destructiveForeground} />}
                 onPress={() => {
                   setRefundError(null);
                   setRestockItems(true);
@@ -883,9 +939,9 @@ export default function ReceiptDetailScreen() {
               <Text style={[typography.titleXsm, { color: colors.foreground }]}>
                 Refund {receipt.receiptNo}
               </Text>
-              <Pressable
+              <Pressable accessibilityRole="button"
                 onPress={() => !refunding && setRefundModalOpen(false)}
-                hitSlop={8}
+                hitSlop={14}
                 accessibilityLabel="Close refund dialog"
               >
                 <X size={20} color={colors.mutedForeground} />
@@ -923,7 +979,7 @@ export default function ReceiptDetailScreen() {
                 {REFUND_REASONS.map((reason) => {
                   const selected = refundReason === reason;
                   return (
-                    <Pressable
+                    <Pressable accessibilityRole="button" accessibilityState={{ selected: selected }}
                       key={reason}
                       onPress={() =>
                         setRefundReason(selected ? "" : reason)
@@ -946,7 +1002,7 @@ export default function ReceiptDetailScreen() {
                           typography.caption,
                           {
                             color: selected
-                              ? colors.primary
+                              ? colors.primaryText
                               : colors.foreground,
                           },
                         ]}
@@ -964,7 +1020,7 @@ export default function ReceiptDetailScreen() {
               />
             </View>
 
-            <Pressable
+            <Pressable accessibilityRole="checkbox" accessibilityState={{ checked: restockItems }}
               onPress={() => setRestockItems((v) => !v)}
               style={[
                 styles.restockToggle,
@@ -1148,6 +1204,8 @@ const styles = StyleSheet.create({
     marginBottom: 4,
   },
   reasonChip: {
+    minHeight: 44,
+    justifyContent: "center",
     borderWidth: 1,
     paddingHorizontal: 10,
     paddingVertical: 6,

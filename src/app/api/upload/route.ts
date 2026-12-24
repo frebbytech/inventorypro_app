@@ -1,6 +1,4 @@
 import { NextRequest, NextResponse } from "next/server";
-import { mkdir, writeFile } from "fs/promises";
-import path from "path";
 import { v7 as uuid } from "uuid";
 import sharp from "sharp";
 
@@ -10,6 +8,7 @@ import {
   getFirebaseStorageConfig,
   uploadImageToFirebaseStorage,
 } from "@/lib/firebase-storage";
+import { isImageFolder, saveLocalImage } from "@/lib/local-images";
 import { sanitizeMobileServerError } from "@/lib/mobile-error";
 
 export const runtime = "nodejs";
@@ -24,31 +23,6 @@ const ALLOWED_MIME_TYPES = new Set([
   "image/png",
   "image/webp",
 ]);
-
-const ALLOWED_FOLDERS = new Set([
-  "products",
-  "categories",
-  "users",
-  "inventories",
-  "customers",
-  "employees",
-  "suppliers",
-  "company",
-]);
-
-function sanitizeSegment(value: string): string {
-  return value
-    .trim()
-    .replace(/[^a-zA-Z0-9_-]/g, "-")
-    .replace(/-+/g, "-");
-}
-
-function getSafeFolder(folder: string): string | null {
-  if (!ALLOWED_FOLDERS.has(folder)) {
-    return null;
-  }
-  return sanitizeSegment(folder);
-}
 
 export async function POST(request: NextRequest) {
   try {
@@ -79,8 +53,8 @@ export async function POST(request: NextRequest) {
       );
     }
 
-    const safeFolder = getSafeFolder(folder);
-    if (!safeFolder) {
+    const safeFolder = folder;
+    if (!isImageFolder(safeFolder)) {
       return NextResponse.json(
         { error: "Invalid upload folder." },
         { status: 400 },
@@ -205,6 +179,9 @@ export async function POST(request: NextRequest) {
     }
 
     const firebaseConfig = getFirebaseStorageConfig();
+    // The desktop app works without internet, so it keeps its pictures on the computer.
+    const usesFirebase =
+      firebaseConfig.configured && process.env.INVENTORYPRO_RUNTIME !== "desktop";
     const requireFirebase =
       Boolean(process.env.VERCEL) ||
       process.env.FIREBASE_STORAGE_REQUIRED === "true";
@@ -214,7 +191,7 @@ export async function POST(request: NextRequest) {
     let storageProvider: "firebase_storage" | "local_disk" = "firebase_storage";
     let bucket: string | null = firebaseConfig.storageBucket;
 
-    if (firebaseConfig.configured) {
+    if (usesFirebase) {
       try {
         const uploaded = await uploadImageToFirebaseStorage({
           buffer: outputBuffer,
@@ -250,18 +227,7 @@ export async function POST(request: NextRequest) {
             : "Unknown error",
         );
 
-        const uploadDir = path.join(
-          process.cwd(),
-          "public",
-          "images",
-          safeFolder,
-        );
-        await mkdir(uploadDir, { recursive: true });
-        await writeFile(path.join(uploadDir, fileName), outputBuffer);
-        downloadURL = `/images/${encodeURIComponent(
-          safeFolder,
-        )}/${encodeURIComponent(fileName)}`;
-        fullPath = `public/images/${safeFolder}/${fileName}`;
+        ({ downloadURL, fullPath } = await saveLocalImage(safeFolder, fileName, outputBuffer));
         storageProvider = "local_disk";
         bucket = null;
       }
@@ -274,18 +240,7 @@ export async function POST(request: NextRequest) {
         { status: 503 },
       );
     } else {
-      const uploadDir = path.join(
-        process.cwd(),
-        "public",
-        "images",
-        safeFolder,
-      );
-      await mkdir(uploadDir, { recursive: true });
-      await writeFile(path.join(uploadDir, fileName), outputBuffer);
-      downloadURL = `/images/${encodeURIComponent(
-        safeFolder,
-      )}/${encodeURIComponent(fileName)}`;
-      fullPath = `public/images/${safeFolder}/${fileName}`;
+      ({ downloadURL, fullPath } = await saveLocalImage(safeFolder, fileName, outputBuffer));
       storageProvider = "local_disk";
       bucket = null;
     }

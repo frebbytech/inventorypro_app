@@ -1,27 +1,28 @@
-// Builds the Next.js server that the desktop app starts, with its own production
-// dependencies from package-lock.json.
+// Builds the Next.js server that the desktop app starts.
 import { execSync } from "node:child_process";
 import fs from "node:fs";
 import path from "node:path";
 
 const root = path.resolve(import.meta.dirname, "..");
 const standalone = path.join(root, ".next/standalone");
-const installDir = path.join(root, "temp-prod-deps");
+const copy = (from, to) =>
+  fs.cpSync(path.join(root, from), path.join(standalone, to), { recursive: true });
 
 execSync("npx next build --webpack", { cwd: root, stdio: "inherit" });
-fs.cpSync(path.join(root, "public"), path.join(standalone, "public"), { recursive: true });
-fs.cpSync(path.join(root, ".next/static"), path.join(standalone, ".next/static"), {
-  recursive: true,
-});
 
-fs.rmSync(installDir, { recursive: true, force: true });
-fs.mkdirSync(installDir);
-for (const file of ["package.json", "package-lock.json"]) {
-  fs.copyFileSync(path.join(root, file), path.join(installDir, file));
+// Next.js copies whatever it thinks that the server may read. Of the project's own files the
+// installer gets only these, and never settings with secrets or a database.
+const OWN_FILES = new Set([".next", "node_modules", "package.json", "server.js"]);
+for (const name of fs.readdirSync(standalone)) {
+  if (!OWN_FILES.has(name)) fs.rmSync(path.join(standalone, name), { recursive: true });
 }
-execSync("npm ci --omit=dev", { cwd: installDir, stdio: "inherit" });
+copy(".next/static", ".next/static");
+for (const name of ["assets", "icons"]) copy(`public/${name}`, `public/${name}`);
+copy("public/images/logo.png", "public/images/logo.png");
 
-const modules = path.join(standalone, "node_modules");
-fs.rmSync(modules, { recursive: true, force: true });
-fs.cpSync(path.join(installDir, "node_modules"), modules, { recursive: true });
-fs.rmSync(installDir, { recursive: true, force: true });
+// Loaded by name while running, which Next.js does not see.
+for (const name of ["sqlite3", "@libsql", "@img"]) copy(`node_modules/${name}`, `node_modules/${name}`);
+
+const files = fs.readdirSync(standalone, { recursive: true });
+const secret = files.find((file) => /(^|[\\/])\.env|\.(db|sqlite3|pem|pfx)$/.test(file));
+if (secret) throw new Error(`The desktop server must not contain ${secret}.`);

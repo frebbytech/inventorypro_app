@@ -251,7 +251,7 @@ export default function RestocksHistoryScreen() {
               leftIcon={<Search size={18} color={colors.mutedForeground} />}
               rightSlot={
                 query.length > 0 ? (
-                  <Pressable onPress={() => setQuery("")} hitSlop={8}>
+                  <Pressable accessibilityRole="button" accessibilityLabel="Clear search" onPress={() => setQuery("")} hitSlop={14}>
                     <X size={16} color={colors.mutedForeground} />
                   </Pressable>
                 ) : null
@@ -261,7 +261,7 @@ export default function RestocksHistoryScreen() {
           {canAdjustStock ? (
             <Button
               title="Restock"
-              leftIcon={<Plus size={16} color="#FFFFFF" />}
+              leftIcon={<Plus size={16} color={colors.primaryForeground} />}
               onPress={() => void openRestockModal()}
             />
           ) : null}
@@ -285,7 +285,7 @@ export default function RestocksHistoryScreen() {
               style={[
                 typography.caption,
                 {
-                  color: colors.primary,
+                  color: colors.primaryText,
                   fontFamily: fontFamilies.semibold,
                   flex: 1,
                 },
@@ -293,14 +293,14 @@ export default function RestocksHistoryScreen() {
             >
               Filtered by: {filterProductName || "Selected product"}
             </Text>
-            <Pressable
+            <Pressable accessibilityLabel="Show all products" accessibilityRole="button"
               onPress={() => {
                 setFilterProductId(undefined);
                 setFilterProductName(undefined);
               }}
-              hitSlop={8}
+              hitSlop={14}
             >
-              <X size={15} color={colors.primary} />
+              <X size={15} color={colors.primaryText} />
             </Pressable>
           </View>
         ) : null}
@@ -318,7 +318,7 @@ export default function RestocksHistoryScreen() {
           ]}
         >
           <View style={styles.summaryItem}>
-            <ClipboardList size={15} color={colors.primary} />
+            <ClipboardList size={15} color={colors.primaryText} />
             <Text
               style={[
                 typography.caption,
@@ -380,7 +380,7 @@ export default function RestocksHistoryScreen() {
           renderItem={({ item }) => {
             const isPositive = item.quantity >= 0;
             return (
-              <Pressable
+              <Pressable accessibilityRole="button"
                 onPress={() =>
                   router.push({
                     pathname: "/product/[id]",
@@ -515,7 +515,7 @@ export default function RestocksHistoryScreen() {
                   <Button
                     title="Record Restock"
                     size="sm"
-                    leftIcon={<Plus size={14} color="#FFFFFF" />}
+                    leftIcon={<Plus size={14} color={colors.primaryForeground} />}
                     onPress={() => void openRestockModal()}
                   />
                 )
@@ -552,7 +552,7 @@ export default function RestocksHistoryScreen() {
               <Text style={[typography.titleSm, { color: colors.foreground }]}>
                 Record Restock Delivery
               </Text>
-              <Pressable onPress={() => setModalOpen(false)} hitSlop={8}>
+              <Pressable accessibilityRole="button" accessibilityLabel="Close" onPress={() => setModalOpen(false)} hitSlop={12}>
                 <X size={20} color={colors.mutedForeground} />
               </Pressable>
             </View>
@@ -587,7 +587,7 @@ export default function RestocksHistoryScreen() {
               >
                 Product *
               </Text>
-              <Input
+              <Input accessibilityLabel="Product"
                 value={productSearch}
                 onChangeText={setProductSearch}
                 placeholder="Filter product list..."
@@ -622,7 +622,7 @@ export default function RestocksHistoryScreen() {
                   filteredModalProducts.map((p) => {
                     const selected = p.id === selectedProductId;
                     return (
-                      <Pressable
+                      <Pressable accessibilityRole="button" accessibilityState={{ selected: selected }}
                         key={p.id}
                         onPress={() => setSelectedProductId(p.id)}
                         style={[
@@ -643,7 +643,7 @@ export default function RestocksHistoryScreen() {
                             typography.caption,
                             {
                               flex: 1,
-                              color: selected ? colors.primary : colors.foreground,
+                              color: selected ? colors.primaryText : colors.foreground,
                               fontFamily: selected
                                 ? fontFamilies.semibold
                                 : fontFamilies.medium,
@@ -678,7 +678,7 @@ export default function RestocksHistoryScreen() {
                 >
                   Quantity Added *
                 </Text>
-                <Input
+                <Input accessibilityLabel="Quantity Added"
                   value={qtyText}
                   onChangeText={(txt) => setQtyText(txt.replace(/[^0-9]/g, ""))}
                   placeholder="10"
@@ -695,7 +695,7 @@ export default function RestocksHistoryScreen() {
                 >
                   Restock Date
                 </Text>
-                <Input
+                <Input accessibilityLabel="Restock Date"
                   value={restockDate}
                   onChangeText={setRestockDate}
                   placeholder="YYYY-MM-DD"
@@ -706,7 +706,7 @@ export default function RestocksHistoryScreen() {
 
             <View style={styles.presetRow}>
               {QUICK_QTY_PRESETS.map((preset) => (
-                <Pressable
+                <Pressable accessibilityRole="button" accessibilityState={{ selected: qtyText === String(preset) }}
                   key={preset}
                   onPress={() => setQtyText(String(preset))}
                   style={[
@@ -733,7 +733,7 @@ export default function RestocksHistoryScreen() {
                       {
                         color:
                           qtyText === String(preset)
-                            ? colors.primary
+                            ? colors.primaryText
                             : colors.mutedForeground,
                         fontFamily: fontFamilies.semibold,
                       },
@@ -754,7 +754,7 @@ export default function RestocksHistoryScreen() {
               >
                 Supplier / Delivery Notes
               </Text>
-              <Input
+              <Input accessibilityLabel="Supplier / Delivery Notes"
                 value={notesInput}
                 onChangeText={setNotesInput}
                 placeholder="e.g. Kasapreko distributor invoice #INV-204"
@@ -870,6 +870,7 @@ const styles = StyleSheet.create({
     borderWidth: 1,
   },
   pickerItem: {
+    minHeight: 44,
     flexDirection: "row",
     alignItems: "center",
     gap: 8,
@@ -885,6 +886,8 @@ const styles = StyleSheet.create({
     gap: 8,
   },
   presetChip: {
+    minHeight: 44,
+    justifyContent: "center",
     borderWidth: 1,
   },
   modalActions: {

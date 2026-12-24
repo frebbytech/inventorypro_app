@@ -73,10 +73,15 @@ export async function signInAsStoreAdmin(
   const username = credentials?.usernameOrEmail ?? DEFAULT_ADMIN_USERNAME;
   const password = credentials?.password ?? DEFAULT_ADMIN_PASSWORD;
 
-  await page.goto("/auth/sign-in", { waitUntil: "domcontentloaded" });
-  await expect(
-    page.getByRole("heading", { name: /sign in/i }),
-  ).toBeVisible();
+  // The desktop app has no base URL, because it picks its own port.
+  const { origin } = new URL(page.url());
+  await page.goto(
+    origin === "null" ? "/auth/sign-in" : `${origin}/auth/sign-in`,
+    {
+      waitUntil: "domcontentloaded",
+    },
+  );
+  await expect(page.getByRole("heading", { name: /sign in/i })).toBeVisible();
 
   await page.getByPlaceholder("admin or user@example.com").fill(username);
   await page.getByPlaceholder("••••••••").fill(password);

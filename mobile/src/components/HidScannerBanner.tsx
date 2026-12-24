@@ -28,6 +28,7 @@ export function HidScannerBanner({
       <TextInput
         ref={scanner.inputRef}
         {...scanner.inputProps}
+        accessibilityLabel="Barcode scanner input"
         style={styles.hiddenCaptureInput}
       />
 
@@ -111,6 +112,7 @@ const styles = StyleSheet.create({
     top: -100,
   },
   banner: {
+    minHeight: 44,
     flexDirection: "row",
     alignItems: "center",
     gap: 8,

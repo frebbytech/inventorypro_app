@@ -242,7 +242,7 @@ export function SyncTransitionModal({
                   { backgroundColor: colors.primaryTint, borderRadius: radii.lg },
                 ]}
               >
-                <Cloud size={18} color={colors.primary} />
+                <Cloud size={18} color={colors.primaryText} />
               </View>
               <View style={{ flex: 1 }}>
                 <Text style={[typography.bodySemibold, { color: colors.foreground }]}>
@@ -259,7 +259,7 @@ export function SyncTransitionModal({
                 </Text>
               </View>
             </View>
-            <Pressable
+            <Pressable accessibilityRole="button"
               onPress={onClose}
               accessibilityLabel="Close sync modal"
               style={({ pressed }) => [
@@ -304,7 +304,7 @@ export function SyncTransitionModal({
                     paddingVertical: spacing.sm,
                   }}
                 >
-                  <Server size={14} color={colors.primary} />
+                  <Server size={14} color={colors.primaryText} />
                   <Text
                     numberOfLines={1}
                     style={[
@@ -328,7 +328,7 @@ export function SyncTransitionModal({
                       >
                         Username or Email
                       </Text>
-                      <Input
+                      <Input accessibilityLabel="Username or Email"
                         value={identifier}
                         onChangeText={setIdentifier}
                         placeholder="owner@yourstore.com"
@@ -346,7 +346,7 @@ export function SyncTransitionModal({
                       >
                         Password
                       </Text>
-                      <Input
+                      <Input accessibilityLabel="Password"
                         value={password}
                         onChangeText={setPassword}
                         placeholder="Enter password"
@@ -364,7 +364,7 @@ export function SyncTransitionModal({
                       >
                         Workspace Code (optional)
                       </Text>
-                      <Input
+                      <Input accessibilityLabel="Workspace Code (optional)"
                         value={workspaceSlug}
                         onChangeText={setWorkspaceSlug}
                         placeholder="e.g. frebbytech-store"
@@ -378,7 +378,7 @@ export function SyncTransitionModal({
                       title="Continue to Sync Options"
                       size="lg"
                       loading={loading}
-                      rightIcon={<ArrowRight size={16} color="#FFFFFF" />}
+                      rightIcon={<ArrowRight size={16} color={colors.primaryForeground} />}
                       onPress={() => void handleCloudSignIn()}
                     />
               </>
@@ -393,7 +393,7 @@ export function SyncTransitionModal({
                   </Text>
                   .
                 </Text>
-                <Input
+                <Input accessibilityLabel=". "
                   value={otpCode}
                   onChangeText={setOtpCode}
                   placeholder="123456"
@@ -434,7 +434,7 @@ export function SyncTransitionModal({
                     <Text
                       style={[
                         typography.caption,
-                        { color: colors.primary, fontFamily: fontFamilies.semibold },
+                        { color: colors.primaryText, fontFamily: fontFamilies.semibold },
                       ]}
                     >
                       Connected Workspace: {pendingAuth.tenant.name} ({pendingAuth.tenant.slug})
@@ -475,7 +475,7 @@ export function SyncTransitionModal({
                 ) : null}
 
                 {pendingAuth?.user.role === "admin" ? (
-                  <Pressable
+                  <Pressable accessibilityRole="button"
                     disabled={loading}
                     onPress={() => void handleChooseStrategy("merge")}
                     style={({ pressed }) => [
@@ -495,7 +495,7 @@ export function SyncTransitionModal({
                         { backgroundColor: colors.primaryTint, borderRadius: radii.md },
                       ]}
                     >
-                      <GitMerge size={18} color={colors.primary} />
+                      <GitMerge size={18} color={colors.primaryText} />
                     </View>
                     <View style={{ flex: 1, gap: 2 }}>
                       <Text
@@ -520,7 +520,7 @@ export function SyncTransitionModal({
                   </Text>
                 )}
 
-                <Pressable
+                <Pressable accessibilityRole="button"
                   disabled={loading}
                   onPress={() => void handleChooseStrategy("pull")}
                   style={({ pressed }) => [
@@ -590,6 +590,9 @@ const styles = StyleSheet.create({
     justifyContent: "center",
   },
   closeBtn: {
+    minHeight: 44,
+    minWidth: 44,
+    justifyContent: "center",
     padding: 6,
   },
   errorBox: {

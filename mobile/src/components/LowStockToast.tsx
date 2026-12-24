@@ -1,7 +1,7 @@
 import React, { useEffect, useRef } from "react";
 import { Animated, Pressable, StyleSheet, Text, View } from "react-native";
 import { AlertTriangle, Filter, X } from "lucide-react-native";
-import { useTheme } from "@/theme";
+import { getContrastingForeground, useTheme } from "@/theme";
 
 export interface LowStockToastProps {
   visible: boolean;
@@ -120,7 +120,7 @@ export function LowStockToast({
         </View>
 
         {!isFiltered ? (
-          <Pressable
+          <Pressable accessibilityRole="button"
             onPress={onFilterLowStock}
             style={({ pressed }) => [
               styles.actionBtn,
@@ -133,12 +133,12 @@ export function LowStockToast({
               },
             ]}
           >
-            <Filter size={12} color="#FFFFFF" />
+            <Filter size={12} color={getContrastingForeground(hasOnlyOut ? colors.danger : colors.warning)} />
             <Text
               style={[
                 typography.caption,
                 {
-                  color: "#FFFFFF",
+                  color: getContrastingForeground(hasOnlyOut ? colors.danger : colors.warning),
                   fontFamily: fontFamilies.semibold,
                 },
               ]}
@@ -148,7 +148,7 @@ export function LowStockToast({
           </Pressable>
         ) : null}
 
-        <Pressable
+        <Pressable accessibilityRole="button"
           onPress={onDismiss}
           hitSlop={8}
           accessibilityLabel="Dismiss low stock toast"
@@ -190,13 +190,14 @@ const styles = StyleSheet.create({
     minWidth: 0,
   },
   actionBtn: {
+    minHeight: 44,
     flexDirection: "row",
     alignItems: "center",
     gap: 5,
   },
   closeBtn: {
-    width: 28,
-    height: 28,
+    width: 44,
+    height: 44,
     alignItems: "center",
     justifyContent: "center",
   },

@@ -262,7 +262,7 @@ export default function NotificationsScreen() {
         };
       case "employee":
         return {
-          icon: <MessageSquare size={17} color={colors.primary} />,
+          icon: <MessageSquare size={17} color={colors.primaryText} />,
           bg: colors.primaryTint,
           badgeLabel: "Team Broadcast",
           badgeVariant: "default" as const,
@@ -381,7 +381,9 @@ export default function NotificationsScreen() {
                     : undefined
                 }
               >
-                <Pressable
+                <Pressable accessibilityRole="button"
+                  accessibilityActions={[{ name: "delete", label: "Delete notification" }]}
+                  onAccessibilityAction={() => void handleDelete(item.id)}
                   onPress={() => void handleOpenNotification(item)}
                   disabled={busyId === item.id}
                   style={({ pressed }) => [
@@ -420,7 +422,7 @@ export default function NotificationsScreen() {
                           />
                         ) : null}
                       </View>
-                      <Pressable
+                      <Pressable accessibilityRole="button"
                         onPress={() => void handleDelete(item.id)}
                         disabled={busyId === item.id}
                         hitSlop={10}
@@ -469,7 +471,7 @@ export default function NotificationsScreen() {
                           style={[
                             typography.micro,
                             {
-                              color: colors.primary,
+                              color: colors.primaryText,
                               fontFamily: fontFamilies.semibold,
                             },
                           ]}
@@ -518,10 +520,12 @@ export default function NotificationsScreen() {
         onRequestClose={() => setClearConfirmOpen(false)}
       >
         <Pressable
+          accessible={false}
           style={styles.modalBackdrop}
           onPress={() => setClearConfirmOpen(false)}
         >
           <Pressable
+            accessible={false}
             onPress={() => {}}
             style={[
               styles.confirmCard,

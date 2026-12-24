@@ -281,7 +281,7 @@ export default function CustomerDetailScreen() {
               <Text
                 style={[
                   typography.titleMd,
-                  { color: colors.primary, fontFamily: fontFamilies.bold },
+                  { color: colors.primaryText, fontFamily: fontFamilies.bold },
                 ]}
               >
                 {initials}
@@ -454,7 +454,7 @@ export default function CustomerDetailScreen() {
               typography.titleSm,
               typography.tabular,
               {
-                color: colors.primary,
+                color: colors.primaryText,
                 fontFamily: fontFamilies.bold,
                 marginTop: 4,
               },
@@ -507,7 +507,7 @@ export default function CustomerDetailScreen() {
         ) : (
           <View>
             {recentSales.map((sale, idx) => (
-              <Pressable
+              <Pressable accessibilityRole="button"
                 key={sale.id}
                 onPress={() =>
                   router.push({
@@ -539,7 +539,7 @@ export default function CustomerDetailScreen() {
                       },
                     ]}
                   >
-                    <Receipt size={16} color={colors.primary} />
+                    <Receipt size={16} color={colors.primaryText} />
                   </View>
                   <View style={{ flex: 1, minWidth: 0 }}>
                     <View style={styles.receiptTitleRow}>
@@ -625,7 +625,7 @@ export default function CustomerDetailScreen() {
                 <Text style={[typography.titleSm, { color: colors.foreground }]}>
                   Edit Customer
                 </Text>
-                <Pressable onPress={() => setEditOpen(false)} hitSlop={8}>
+                <Pressable accessibilityRole="button" accessibilityLabel="Close" onPress={() => setEditOpen(false)} hitSlop={12}>
                   <X size={20} color={colors.mutedForeground} />
                 </Pressable>
               </View>
@@ -663,7 +663,7 @@ export default function CustomerDetailScreen() {
                 >
                   Full Name *
                 </Text>
-                <Input
+                <Input accessibilityLabel="Full Name"
                   value={nameInput}
                   onChangeText={setNameInput}
                   placeholder="Full name"
@@ -680,7 +680,7 @@ export default function CustomerDetailScreen() {
                 >
                   Phone Number
                 </Text>
-                <Input
+                <Input accessibilityLabel="Phone Number"
                   value={phoneInput}
                   onChangeText={setPhoneInput}
                   placeholder="+233 ..."
@@ -697,7 +697,7 @@ export default function CustomerDetailScreen() {
                 >
                   Email Address
                 </Text>
-                <Input
+                <Input accessibilityLabel="Email Address"
                   value={emailInput}
                   onChangeText={setEmailInput}
                   placeholder="customer@example.com"
@@ -715,14 +715,14 @@ export default function CustomerDetailScreen() {
                 >
                   Address
                 </Text>
-                <Input
+                <Input accessibilityLabel="Address"
                   value={addressInput}
                   onChangeText={setAddressInput}
                   placeholder="Street, neighborhood, or city..."
                   multiline
                   numberOfLines={2}
                   containerStyle={{
-                    height: 68,
+                    minHeight: 68,
                     alignItems: "flex-start",
                     paddingVertical: 10,
                   }}

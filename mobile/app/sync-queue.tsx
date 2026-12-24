@@ -5,6 +5,7 @@ import {
   Platform,
   Pressable,
   RefreshControl,
+  FlatList,
   ScrollView,
   StyleSheet,
   Text,
@@ -388,7 +389,9 @@ export default function SyncQueueScreen() {
 
   return (
     <View style={[styles.screen, { backgroundColor: colors.background }]}>
-      <ScrollView
+      <FlatList
+        data={filteredItems}
+        keyExtractor={(item) => item.id}
         refreshControl={
           <RefreshControl
             refreshing={refreshing}
@@ -402,7 +405,8 @@ export default function SyncQueueScreen() {
           gap: spacing.base,
           paddingBottom: spacing["3xl"],
         }}
-      >
+        ListHeaderComponent={
+          <View style={{ gap: spacing.base }}>
         {/* Overview & Controls Card */}
         <Card>
           <CardHeader bordered>
@@ -544,7 +548,7 @@ export default function SyncQueueScreen() {
                 size="sm"
                 loading={syncingNow}
                 style={{ flex: 1 }}
-                leftIcon={<RefreshCw size={14} color="#FFFFFF" />}
+                leftIcon={<RefreshCw size={14} color={colors.primaryForeground} />}
                 onPress={() => void handleSyncNow()}
               />
               {counts.conflicts > 0 ? (
@@ -565,7 +569,7 @@ export default function SyncQueueScreen() {
                 title={`Discard ${counts.conflicts} Conflict${counts.conflicts === 1 ? "" : "s"} & Use Cloud State`}
                 variant="destructive"
                 size="sm"
-                leftIcon={<Trash2 size={14} color="#FFFFFF" />}
+                leftIcon={<Trash2 size={14} color={colors.destructiveForeground} />}
                 onPress={() =>
                   setDiscardPrompt({
                     mode: "all_conflicts",
@@ -590,7 +594,7 @@ export default function SyncQueueScreen() {
             const highlightConflict =
               tab.key === "conflicts" && counts.conflicts > 0;
             return (
-              <Pressable
+              <Pressable accessibilityRole="button" accessibilityState={{ selected: active }}
                 key={tab.key}
                 onPress={() => setFilter(tab.key)}
                 style={({ pressed }) => [
@@ -618,7 +622,7 @@ export default function SyncQueueScreen() {
                       color: active
                         ? highlightConflict
                           ? colors.dangerText
-                          : colors.primary
+                          : colors.primaryText
                         : colors.foreground,
                       fontFamily: active
                         ? fontFamilies.bold
@@ -632,9 +636,9 @@ export default function SyncQueueScreen() {
             );
           })}
         </View>
-
-        {/* Queue List */}
-        {filteredItems.length === 0 ? (
+          </View>
+        }
+        ListEmptyComponent={
           <EmptyState
             icon={
               counts.total === 0 ? (
@@ -668,9 +672,8 @@ export default function SyncQueueScreen() {
               ) : undefined
             }
           />
-        ) : (
-          <View style={{ gap: spacing.md }}>
-            {filteredItems.map((item) => {
+        }
+        renderItem={({ item }) => {
               const summary = formatOutboxItemSummary(item);
               const isConflict =
                 item.status === "conflict" || item.status === "failed";
@@ -794,7 +797,7 @@ export default function SyncQueueScreen() {
                         />
                         <View style={{ flex: 1, minWidth: 0, gap: 2 }}>
                           <View style={styles.mediaHeaderLine}>
-                            <CloudUpload size={13} color={colors.primary} />
+                            <CloudUpload size={13} color={colors.primaryText} />
                             <Text
                               style={[
                                 typography.caption,
@@ -864,7 +867,7 @@ export default function SyncQueueScreen() {
                     ) : null}
 
                     {/* Collapsible Technical Payload Details */}
-                    <Pressable
+                    <Pressable accessibilityRole="button"
                       onPress={() => toggleExpanded(item.id)}
                       style={({ pressed }) => [
                         styles.payloadToggle,
@@ -933,7 +936,7 @@ export default function SyncQueueScreen() {
                         leftIcon={
                           <RefreshCw
                             size={14}
-                            color={isConflict ? "#FFFFFF" : colors.foreground}
+                            color={isConflict ? colors.primaryForeground : colors.foreground}
                           />
                         }
                         onPress={() => void handleRetryItem(item)}
@@ -961,10 +964,8 @@ export default function SyncQueueScreen() {
                   </CardContent>
                 </Card>
               );
-            })}
-          </View>
-        )}
-      </ScrollView>
+        }}
+      />
 
       {/* Discard Confirmation Modal */}
       <Modal
@@ -1099,6 +1100,7 @@ const styles = StyleSheet.create({
     gap: 8,
   },
   filterPill: {
+    minHeight: 44,
     flex: 1,
     borderWidth: 1,
     paddingVertical: 8,
@@ -1125,6 +1127,7 @@ const styles = StyleSheet.create({
     borderWidth: 1,
   },
   payloadToggle: {
+    minHeight: 44,
     flexDirection: "row",
     alignItems: "center",
     justifyContent: "space-between",

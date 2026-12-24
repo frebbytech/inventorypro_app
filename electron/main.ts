@@ -1,174 +1,141 @@
-import { app, BrowserWindow, dialog, Menu } from "electron";
-import fs from "fs";
-import path from "path";
-import { ChildProcess, spawn } from "child_process";
-import getPort from "get-port";
-import { createdWindow } from "./helpers/create-window";
-import { initDatabase } from "./dbRunner";
-import { createTray } from "./tray";
-import { getOrCreateLocalSecret } from "./helpers/local-secret";
+import { app, BrowserWindow, dialog, Menu, shell } from "electron";
+import path from "node:path";
 import { registerAllIpcHandlers } from "./handlers";
-import {
-  startEodScheduler,
-  waitForNextServerReady,
-} from "./electron-eod-scheduler";
+import { createdWindow } from "./helpers/create-window";
+import { getLogPath, log, trimLog } from "./log";
+import { getServerUrl, runScheduledJobs, startServer, stopServer } from "./server";
+import { installUpdate, startUpdates } from "./updates";
 
-// let tray: Tray | null = null;
-let serverProcess: ChildProcess | null = null;
+const JOBS_EVERY_MS = 15 * 60 * 1000;
+const isDevelopment = process.env.NODE_ENV === "development";
+const appUrl = () => (isDevelopment ? "http://localhost:3000" : getServerUrl());
+
 let mainWindow: BrowserWindow | null = null;
 let isQuitting = false;
+let isUpdating = false;
 
-const dbPath = path.join(app.getPath("userData"), "inventorypro.sqlite3");
-
-const logPath = path.join(app.getPath("userData"), "app.log");
-function log(msg: string) {
-  fs.appendFileSync(logPath, `${new Date().toISOString()} ${msg}\n`);
-}
-
-async function startNextServer(): Promise<number> {
-  const port = await getPort({ port: 3000 });
-  const serverPath = path.join(
-    process.resourcesPath,
-    "standalone",
-    "server.js",
-  );
-
-  // Spawn Next.js server locally on the Windows machine completely offline
-  serverProcess = spawn("node", [serverPath], {
-    windowsHide: true,
-    env: {
-      ...process.env,
-      PORT: String(port),
-      INVENTORYPRO_RUNTIME: "desktop",
-      INVENTORYPRO_DESKTOP_SECRET: getOrCreateLocalSecret("server-secret"),
-      CRON_SECRET: getOrCreateLocalSecret("cron-secret"),
-    },
-  });
-
-  return new Promise((resolve) => {
-    serverProcess!.stdout?.on("data", (data: Buffer) => {
-      log(`[next-stdout] ${data}`);
-      if (data.toString().includes("Ready")) resolve(port);
-    });
-
-    serverProcess!.on("error", (err) => {
-      log(`Failed to spawn server process: ${err}`);
-    });
-
-    serverProcess!.stderr?.on("data", (data) => log(`[next-stderr] ${data}`));
-
-    serverProcess!.on("exit", (code, signal) => {
-      log(`Server process exited: code=${code} signal=${signal}`);
-    });
-  });
-}
-
-async function createWindow(): Promise<void> {
-  const isDev = process.env.NODE_ENV === "development";
-  const port = isDev ? 3000 : await startNextServer();
-  const ready = await waitForNextServerReady(port);
-  if (!ready) {
-    log("Next.js server never became ready; EOD scheduler not started");
-    console.error(
-      "Next.js server never became ready; EOD scheduler not started",
-    );
-  } else {
-    startEodScheduler(port);
+/** Start the server, and offer another try when that fails. False when the person gives up. */
+async function startServerOrAsk(): Promise<boolean> {
+  for (;;) {
+    try {
+      await startServer(() => void handleServerStop());
+      return true;
+    } catch (error) {
+      log(`Could not start: ${error}`);
+      const { response } = await dialog.showMessageBox({
+        type: "error",
+        buttons: ["Try again", "Show the log file", "Close"],
+        defaultId: 0,
+        cancelId: 2,
+        title: "Inventory Pro could not start",
+        message: "Inventory Pro could not start.",
+        detail:
+          "Your sales are safe on this computer. Try again. If it keeps failing, send the log file to support.",
+      });
+      if (response === 1) shell.showItemInFolder(getLogPath());
+      if (response === 2) return false;
+    }
   }
+}
 
-  Menu.setApplicationMenu(null);
-  mainWindow = createdWindow("/", {
+async function handleServerStop(): Promise<void> {
+  if (isQuitting) return;
+  if (await startServerOrAsk()) mainWindow?.reload();
+  else quitNow();
+}
+
+function quitNow(): void {
+  isQuitting = true;
+  app.quit();
+}
+
+function createWindow(): void {
+  const window = createdWindow("/", {
     width: 1200,
     height: 800,
     show: false,
-    titleBarStyle: "hiddenInset", // REQUIRED: Must be hidden, not 'default'
-    titleBarOverlay: {
-      // REQUIRED: Must provide initial configs
-      color: "#ffffff",
-      symbolColor: "#000000",
-      height: 35,
-    },
-    icon: path.join(__dirname, "..", "build", "icon.ico"), // Windows
-    webPreferences: {
-      preload: path.join(__dirname, "preload.js"),
-    },
+    titleBarStyle: "hiddenInset",
+    titleBarOverlay: { color: "#ffffff", symbolColor: "#000000", height: 35 },
+    webPreferences: { preload: path.join(__dirname, "preload.js") },
   });
-  // 💡 Intercept the close event
-  mainWindow.on("close", async (e) => {
-    // If the user already confirmed, bypass the dialog and let the window close
-    if (isQuitting) {
-      return;
-    }
+  mainWindow = window;
 
-    // 1. Prevent the window from closing immediately
-    e.preventDefault();
+  // The window has access to the printers, so it only ever shows the app itself.
+  window.webContents.setWindowOpenHandler(({ url }) => {
+    if (url.startsWith("https://")) void shell.openExternal(url);
+    return { action: "deny" };
+  });
+  window.webContents.on("will-navigate", (event, url) => {
+    if (new URL(url).origin !== new URL(appUrl()).origin) event.preventDefault();
+  });
 
-    // 2. Open a native system confirmation dialog
-    const choice = await dialog.showMessageBox(mainWindow!, {
+  window.on("close", async (event) => {
+    if (isQuitting) return;
+    event.preventDefault();
+    const { response } = await dialog.showMessageBox(window, {
       type: "question",
-      buttons: ["Yes, Close", "No, Stay"], // Button indexes: 0 = Yes, 1 = No
-      defaultId: 1, // Highlights the 'No' button for safety
-      title: "Confirm Exit",
-      message: "Are you sure you want to close Inventory Pro?",
-      detail: "Any unsaved changes will be lost.",
-      cancelId: 1, // Triggers 'No' if they hit Escape or close the dialog box
+      buttons: ["Close", "Stay"],
+      defaultId: 1,
+      cancelId: 1,
+      title: "Close Inventory Pro",
+      message: "Close Inventory Pro?",
+      detail: "A sale that you have not completed is lost.",
     });
-
-    // 3. If the user clicks 'Yes, Close' (index 0)
-    if (choice.response === 0) {
-      // Destroy the window context completely bypassing this listener
-      isQuitting = true;
-      app.quit();
-    }
+    if (response === 0) quitNow();
+  });
+  window.on("closed", () => {
+    mainWindow = null;
   });
 
-  if (isDev) {
-    mainWindow.webContents.openDevTools();
-  }
-
-  mainWindow.loadURL(`http://localhost:${port}`);
+  if (isDevelopment) window.webContents.openDevTools();
+  void window.loadURL(appUrl());
 }
 
-const gotLock = app.requestSingleInstanceLock();
-if (!gotLock) {
+if (!app.requestSingleInstanceLock()) {
   app.quit();
 } else {
   app.on("second-instance", () => {
-    if (mainWindow) {
-      if (mainWindow.isMinimized()) mainWindow.restore();
-      mainWindow.focus();
-    }
+    if (mainWindow?.isMinimized()) mainWindow.restore();
+    mainWindow?.focus();
   });
 
-  app.whenReady().then(async () => {
-    log("App ready, starting server...");
-    try {
-      await initDatabase();
-      log("Db initiated");
+  void app.whenReady().then(async () => {
+    trimLog();
+    log(`Inventory Pro ${app.getVersion()} is starting.`);
+    Menu.setApplicationMenu(null);
+    registerAllIpcHandlers(appUrl);
 
-      registerAllIpcHandlers();
-
-      createTray();
-
-      await createWindow();
-      log("Window created successfully");
-
-      app.on("activate", function () {
-        // On macOS it's common to re-create a window in the app when the
-        // dock icon is clicked and there are no other windows open.
-        if (BrowserWindow.getAllWindows().length === 0) createWindow();
-      });
-    } catch (err) {
-      dialog.showErrorBox(
-        "Database Error",
-        "Failed to initialize the database. The app will now quit.",
-      );
-      log(`ERROR: ${err}`);
+    if (!isDevelopment && !(await startServerOrAsk())) {
+      quitNow();
+      return;
     }
+    createWindow();
+
+    void runScheduledJobs();
+    setInterval(() => void runScheduledJobs(), JOBS_EVERY_MS);
+    startUpdates(
+      () => mainWindow,
+      () => {
+        isUpdating = true;
+        quitNow();
+      },
+    );
+  });
+
+  app.on("window-all-closed", () => app.quit());
+
+  // Closing the app often means that the shop closes too, so the report may be due now.
+  let isDone = false;
+  app.on("before-quit", (event) => {
+    isQuitting = true;
+    if (isDone) return;
+    event.preventDefault();
+    mainWindow?.hide();
+    void runScheduledJobs().finally(() => {
+      isDone = true;
+      stopServer();
+      if (isUpdating) installUpdate();
+      else app.quit();
+    });
   });
 }
-
-app.on("window-all-closed", () => {
-  serverProcess?.kill("SIGTERM");
-  if (process.platform !== "darwin") app.quit();
-});

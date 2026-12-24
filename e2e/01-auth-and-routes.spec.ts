@@ -33,6 +33,18 @@ test.describe("Authentication & Core Route Health", () => {
     errors.assertNoFatalErrors("unauthenticated redirect & invalid login");
   });
 
+  test("shows the privacy policy, terms and contact page without signing in", async ({ page }) => {
+    for (const [path, heading] of [
+      ["/privacy", "Privacy Policy"],
+      ["/terms", "Terms of Service"],
+      ["/contact", "Contact Us"],
+    ]) {
+      await page.goto(path);
+      await expect(page).toHaveURL(new RegExp(`${path}$`));
+      await expect(page.getByText(heading, { exact: true }).first()).toBeVisible();
+    }
+  });
+
   test("signs in as store admin and renders every core workspace route with zero runtime errors", async ({
     page,
   }) => {

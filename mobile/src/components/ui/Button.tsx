@@ -63,7 +63,7 @@ export function Button({
     destructive: {
       bg: colors.destructive,
       border: colors.destructive,
-      text: "#FFFFFF",
+      text: colors.destructiveForeground,
     },
     secondary: {
       bg: colors.secondary,
@@ -83,19 +83,20 @@ export function Button({
     link: {
       bg: "transparent",
       border: "transparent",
-      text: colors.primary,
+      text: colors.primaryText,
     },
   };
 
+  // Minimum sizes, not fixed ones, so that large text can grow. 44 is the smallest safe tap target.
   const sizeStyles: Record<
     ButtonSize,
-    { height: number; paddingHorizontal: number; fontSize: number; width?: number }
+    { minHeight: number; paddingHorizontal: number; fontSize: number; minWidth?: number }
   > = {
-    default: { height: 44, paddingHorizontal: spacing.lg, fontSize: 14 },
-    md: { height: 44, paddingHorizontal: spacing.lg, fontSize: 14 },
-    sm: { height: 34, paddingHorizontal: spacing.md + 2, fontSize: 12 },
-    lg: { height: 48, paddingHorizontal: spacing["2xl"], fontSize: 16 },
-    icon: { height: 40, width: 40, paddingHorizontal: 0, fontSize: 14 },
+    default: { minHeight: 44, paddingHorizontal: spacing.lg, fontSize: 14 },
+    md: { minHeight: 44, paddingHorizontal: spacing.lg, fontSize: 14 },
+    sm: { minHeight: 44, paddingHorizontal: spacing.md + 2, fontSize: 12 },
+    lg: { minHeight: 48, paddingHorizontal: spacing["2xl"], fontSize: 16 },
+    icon: { minHeight: 44, minWidth: 44, paddingHorizontal: 0, fontSize: 14 },
   };
 
   const v = variantStyles[variant] ?? variantStyles.default;
@@ -105,11 +106,14 @@ export function Button({
     <Pressable
       disabled={isDisabled}
       accessibilityRole="button"
+      accessibilityLabel={title}
+      accessibilityState={{ disabled: Boolean(isDisabled), busy: loading }}
       style={({ pressed }) => [
         styles.base,
         {
-          height: s.height,
-          width: s.width,
+          minHeight: s.minHeight,
+          minWidth: s.minWidth,
+          paddingVertical: size === "icon" ? 0 : 6,
           paddingHorizontal: s.paddingHorizontal,
           borderRadius: radii.md,
           backgroundColor: v.bg,
@@ -131,10 +135,11 @@ export function Button({
             children
           ) : title ? (
             <Text
-              numberOfLines={1}
               style={[
                 {
                   color: v.text,
+                  flexShrink: 1,
+                  textAlign: "center",
                   fontSize: s.fontSize,
                   fontFamily: fontFamilies.semibold,
                   letterSpacing: size === "lg" ? 0.4 : 0.2,
@@ -163,6 +168,7 @@ const styles = StyleSheet.create({
     flexDirection: "row",
     alignItems: "center",
     justifyContent: "center",
+    flexShrink: 1,
     gap: 8,
   },
 });

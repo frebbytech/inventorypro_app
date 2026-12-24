@@ -122,7 +122,7 @@ function SaleProductThumb({
       ) : (
         <Package
           size={iconSize}
-          color={inCart ? colors.primary : colors.mutedForeground}
+          color={inCart ? colors.primaryText : colors.mutedForeground}
         />
       )}
     </View>
@@ -476,7 +476,7 @@ export default function NewSaleScreen() {
   const renderHeaderCartButton = () => (
     <Pressable
       onPress={() => setCartOpen(true)}
-      hitSlop={8}
+      hitSlop={14}
       accessibilityRole="button"
       accessibilityLabel={`Open sales cart (${totalSelectedCount} selected)`}
       style={({ pressed }) => [
@@ -545,9 +545,9 @@ export default function NewSaleScreen() {
               leftIcon={<Search size={18} color={colors.mutedForeground} />}
               rightSlot={
                 searchQuery.length > 0 ? (
-                  <Pressable
+                  <Pressable accessibilityRole="button"
                     onPress={() => setSearchQuery("")}
-                    hitSlop={8}
+                    hitSlop={14}
                     accessibilityLabel="Clear search"
                   >
                     <X size={16} color={colors.mutedForeground} />
@@ -708,12 +708,12 @@ export default function NewSaleScreen() {
 
                   {inCart > 0 ? (
                     <View style={styles.inlineStepper}>
-                      <Pressable
+                      <Pressable accessibilityRole="button"
                         onPress={(e) => {
                           e.stopPropagation();
                           updateCartQty(item.id, -1);
                         }}
-                        hitSlop={6}
+                        hitSlop={14}
                         accessibilityLabel={`Decrease ${item.name} quantity`}
                         style={[
                           styles.stepperBtn,
@@ -736,7 +736,7 @@ export default function NewSaleScreen() {
                           typography.caption,
                           typography.tabular,
                           {
-                            color: colors.primary,
+                            color: colors.primaryText,
                             fontFamily: fontFamilies.bold,
                             minWidth: 20,
                             textAlign: "center",
@@ -746,13 +746,13 @@ export default function NewSaleScreen() {
                         {inCart}
                       </Text>
 
-                      <Pressable
+                      <Pressable accessibilityRole="button"
                         onPress={(e) => {
                           e.stopPropagation();
                           addToCart(item);
                         }}
                         disabled={atMax}
-                        hitSlop={6}
+                        hitSlop={14}
                         accessibilityLabel={`Increase ${item.name} quantity`}
                         style={[
                           styles.stepperBtn,
@@ -764,7 +764,7 @@ export default function NewSaleScreen() {
                           },
                         ]}
                       >
-                        <Plus size={13} color={colors.primary} />
+                        <Plus size={13} color={colors.primaryText} />
                       </Pressable>
                     </View>
                   ) : (
@@ -777,7 +777,7 @@ export default function NewSaleScreen() {
                         },
                       ]}
                     >
-                      <Plus size={15} color={colors.primary} />
+                      <Plus size={15} color={colors.primaryText} />
                     </View>
                   )}
                 </View>
@@ -839,7 +839,7 @@ export default function NewSaleScreen() {
             ]}
           >
             <View style={styles.rowCenter}>
-              <ShoppingCart size={18} color={colors.primary} />
+              <ShoppingCart size={18} color={colors.primaryText} />
               <Text style={[typography.titleSm, { color: colors.foreground }]}>
                 Sale Cart ({totalSelectedCount})
               </Text>
@@ -847,13 +847,13 @@ export default function NewSaleScreen() {
 
             <View style={styles.rowCenter}>
               {cart.length > 0 ? (
-                <Pressable
+                <Pressable accessibilityRole="button"
                   onPress={() => {
                     void hapticWarning();
                     setCart([]);
                   }}
                   disabled={submitting}
-                  hitSlop={6}
+                  hitSlop={14}
                   style={{ paddingHorizontal: spacing.xs }}
                 >
                   <Text
@@ -869,11 +869,11 @@ export default function NewSaleScreen() {
                   </Text>
                 </Pressable>
               ) : null}
-              <Pressable
+              <Pressable accessibilityRole="button"
                 onPress={() => {
                   if (!submitting) setCartOpen(false);
                 }}
-                hitSlop={8}
+                hitSlop={14}
                 accessibilityLabel="Close sales cart"
                 style={[
                   styles.closeBtn,
@@ -989,7 +989,7 @@ export default function NewSaleScreen() {
                         </View>
 
                         <View style={styles.qtyControls}>
-                          <Pressable
+                          <Pressable accessibilityLabel={`Remove one ${line.product.name}`} accessibilityRole="button"
                             onPress={() => updateCartQty(line.product.id, -1)}
                             style={[
                               styles.qtyBtn,
@@ -1021,7 +1021,7 @@ export default function NewSaleScreen() {
                             {line.quantity}
                           </Text>
 
-                          <Pressable
+                          <Pressable accessibilityLabel={`Add one ${line.product.name}`} accessibilityRole="button"
                             onPress={() => updateCartQty(line.product.id, 1)}
                             disabled={line.quantity >= line.product.stockQuantity}
                             style={[
@@ -1058,19 +1058,19 @@ export default function NewSaleScreen() {
                         >
                           Customer
                         </Text>
-                        <Pressable
+                        <Pressable accessibilityRole="button"
                           onPress={() => {
                             setCustomerSearch("");
                             setCustomerPickerOpen(true);
                           }}
                           style={styles.pickCustomerBtn}
                         >
-                          <Users size={13} color={colors.primary} />
+                          <Users size={13} color={colors.primaryText} />
                           <Text
                             style={[
                               typography.caption,
                               {
-                                color: colors.primary,
+                                color: colors.primaryText,
                                 fontFamily: fontFamilies.semibold,
                               },
                             ]}
@@ -1143,7 +1143,7 @@ export default function NewSaleScreen() {
                             { label: "100", val: 100 },
                             { label: "200", val: 200 },
                           ].map((chip) => (
-                            <Pressable
+                            <Pressable accessibilityRole="button"
                               key={chip.label}
                               onPress={() =>
                                 setCashTenderedText(String(chip.val))
@@ -1202,7 +1202,7 @@ export default function NewSaleScreen() {
                       </View>
                     ) : null}
 
-                    <Pressable
+                    <Pressable accessibilityRole="checkbox" accessibilityState={{ checked: applyTax }}
                       onPress={() => setApplyTax((v) => !v)}
                       style={styles.taxToggle}
                     >
@@ -1218,7 +1218,7 @@ export default function NewSaleScreen() {
                           },
                         ]}
                       >
-                        {applyTax ? <Check size={12} color="#FFFFFF" /> : null}
+                        {applyTax ? <Check size={12} color={colors.primaryForeground} /> : null}
                       </View>
                       <Text
                         style={[typography.caption, { color: colors.foreground }]}
@@ -1363,15 +1363,15 @@ export default function NewSaleScreen() {
               <Text style={[typography.titleSm, { color: colors.foreground }]}>
                 Select Customer
               </Text>
-              <Pressable
+              <Pressable accessibilityRole="button" accessibilityLabel="Close"
                 onPress={() => setCustomerPickerOpen(false)}
-                hitSlop={8}
+                hitSlop={12}
               >
                 <X size={20} color={colors.mutedForeground} />
               </Pressable>
             </View>
 
-            <Input
+            <Input accessibilityLabel="Select Customer"
               value={customerSearch}
               onChangeText={setCustomerSearch}
               placeholder="Search saved customers..."
@@ -1380,7 +1380,7 @@ export default function NewSaleScreen() {
             />
 
             <ScrollView style={{ maxHeight: 320 }}>
-              <Pressable
+              <Pressable accessibilityRole="button"
                 onPress={() => {
                   setCustomerName("");
                   setCustomerPhone("");
@@ -1413,7 +1413,7 @@ export default function NewSaleScreen() {
                   </Text>
                 </View>
                 {!customerName.trim() ? (
-                  <UserCheck size={16} color={colors.primary} />
+                  <UserCheck size={16} color={colors.primaryText} />
                 ) : null}
               </Pressable>
 
@@ -1421,7 +1421,7 @@ export default function NewSaleScreen() {
                 const selected =
                   customerName.trim().toLowerCase() === c.name.toLowerCase();
                 return (
-                  <Pressable
+                  <Pressable accessibilityRole="button"
                     key={c.id}
                     onPress={() => {
                       setCustomerName(c.name);
@@ -1457,7 +1457,7 @@ export default function NewSaleScreen() {
                       </Text>
                     </View>
                     {selected ? (
-                      <UserCheck size={16} color={colors.primary} />
+                      <UserCheck size={16} color={colors.primaryText} />
                     ) : null}
                   </Pressable>
                 );
@@ -1480,8 +1480,8 @@ const styles = StyleSheet.create({
     gap: 8,
   },
   headerCartBtn: {
-    width: 40,
-    height: 40,
+    width: 44,
+    height: 44,
     alignItems: "center",
     justifyContent: "center",
     position: "relative",
@@ -1535,8 +1535,8 @@ const styles = StyleSheet.create({
     gap: 6,
   },
   stepperBtn: {
-    width: 26,
-    height: 26,
+    width: 44,
+    height: 44,
     borderWidth: 1,
     alignItems: "center",
     justifyContent: "center",
@@ -1557,8 +1557,8 @@ const styles = StyleSheet.create({
     borderBottomWidth: 1,
   },
   closeBtn: {
-    width: 34,
-    height: 34,
+    width: 44,
+    height: 44,
     borderWidth: 1,
     alignItems: "center",
     justifyContent: "center",
@@ -1592,8 +1592,8 @@ const styles = StyleSheet.create({
     gap: 8,
   },
   qtyBtn: {
-    width: 30,
-    height: 30,
+    width: 44,
+    height: 44,
     borderWidth: 1,
     alignItems: "center",
     justifyContent: "center",
@@ -1603,6 +1603,7 @@ const styles = StyleSheet.create({
     gap: 8,
   },
   taxToggle: {
+    minHeight: 44,
     flexDirection: "row",
     alignItems: "center",
     gap: 8,
@@ -1624,11 +1625,14 @@ const styles = StyleSheet.create({
     gap: 6,
   },
   cashChip: {
+    minHeight: 44,
+    justifyContent: "center",
     borderWidth: 1,
     paddingHorizontal: 10,
     paddingVertical: 5,
   },
   pickCustomerBtn: {
+    minHeight: 44,
     flexDirection: "row",
     alignItems: "center",
     gap: 5,
@@ -1643,6 +1647,7 @@ const styles = StyleSheet.create({
     borderWidth: 1,
   },
   pickerRow: {
+    minHeight: 44,
     flexDirection: "row",
     alignItems: "center",
     gap: 10,

@@ -277,7 +277,7 @@ export function LocalProductImagePicker({
             ]}
           >
             {uploading ? (
-              <ActivityIndicator size="small" color={colors.primary} />
+              <ActivityIndicator size="small" color={colors.primaryText} />
             ) : hasValidPreview ? (
               <Image
                 source={{ uri: previewUri }}
@@ -344,7 +344,7 @@ export function LocalProductImagePicker({
               size="sm"
               loading={uploading}
               disabled={picking || capturing}
-              leftIcon={<CloudUpload size={14} color="#FFFFFF" />}
+              leftIcon={<CloudUpload size={14} color={colors.primaryForeground} />}
               onPress={() => void handleUploadDeferredNow()}
             />
           ) : null}
@@ -389,7 +389,7 @@ export function LocalProductImagePicker({
       >
         <SafeAreaView style={styles.modalSafe}>
           <View style={styles.modalHeader}>
-            <Pressable
+            <Pressable accessibilityRole="button"
               onPress={() => setCameraOpen(false)}
               style={styles.modalIconBtn}
               accessibilityLabel="Close camera"
@@ -399,7 +399,7 @@ export function LocalProductImagePicker({
             <Text style={[typography.subtitle, { color: "#FFFFFF" }]}>
               Take Product Photo
             </Text>
-            <Pressable
+            <Pressable accessibilityRole="button"
               onPress={() =>
                 setFacing((prev) => (prev === "back" ? "front" : "back"))
               }
@@ -418,7 +418,7 @@ export function LocalProductImagePicker({
                 facing={facing}
               />
               <View style={styles.shutterBar}>
-                <Pressable
+                <Pressable accessibilityRole="button"
                   onPress={() => void handleCapturePhoto()}
                   disabled={capturing}
                   style={({ pressed }) => [
@@ -459,7 +459,7 @@ export function LocalProductImagePicker({
               <View style={styles.permissionActions}>
                 <Button
                   title="Open Settings"
-                  leftIcon={<Settings size={15} color="#FFFFFF" />}
+                  leftIcon={<Settings size={15} color={colors.primaryForeground} />}
                   onPress={() => void Linking.openSettings()}
                 />
                 <Button
@@ -530,8 +530,8 @@ const styles = StyleSheet.create({
     paddingVertical: 12,
   },
   modalIconBtn: {
-    width: 40,
-    height: 40,
+    width: 44,
+    height: 44,
     borderRadius: 20,
     backgroundColor: "rgba(255,255,255,0.14)",
     alignItems: "center",

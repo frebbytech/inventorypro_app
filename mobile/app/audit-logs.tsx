@@ -126,7 +126,7 @@ export default function AuditLogsScreen() {
           leftIcon={<Search size={18} color={colors.mutedForeground} />}
           rightSlot={
             query.length > 0 ? (
-              <Pressable onPress={() => setQuery("")} hitSlop={8}>
+              <Pressable accessibilityRole="button" accessibilityLabel="Clear search" onPress={() => setQuery("")} hitSlop={14}>
                 <X size={16} color={colors.mutedForeground} />
               </Pressable>
             ) : null
@@ -141,7 +141,7 @@ export default function AuditLogsScreen() {
           {ACTION_FILTERS.map((item) => {
             const selected = actionFilter === item.value;
             return (
-              <Pressable
+              <Pressable accessibilityRole="button" accessibilityState={{ selected: selected }}
                 key={item.value}
                 onPress={() => setActionFilter(item.value)}
                 style={[
@@ -159,7 +159,7 @@ export default function AuditLogsScreen() {
                   style={[
                     typography.caption,
                     {
-                      color: selected ? colors.primary : colors.foreground,
+                      color: selected ? colors.primaryText : colors.foreground,
                       fontFamily: selected
                         ? fontFamilies.bold
                         : fontFamilies.medium,
@@ -319,6 +319,8 @@ const styles = StyleSheet.create({
     gap: 8,
   },
   filterChip: {
+    minHeight: 44,
+    justifyContent: "center",
     borderWidth: 1,
     paddingHorizontal: 12,
     paddingVertical: 6,

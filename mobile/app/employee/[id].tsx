@@ -288,7 +288,7 @@ export default function EmployeeDetailScreen() {
               <Text
                 style={[
                   typography.titleMd,
-                  { color: colors.primary, fontFamily: fontFamilies.bold },
+                  { color: colors.primaryText, fontFamily: fontFamilies.bold },
                 ]}
               >
                 {initials}
@@ -428,7 +428,7 @@ export default function EmployeeDetailScreen() {
                 typography.titleSm,
                 typography.tabular,
                 {
-                  color: colors.primary,
+                  color: colors.primaryText,
                   fontFamily: fontFamilies.bold,
                   marginTop: spacing.xs,
                 },
@@ -579,7 +579,7 @@ export default function EmployeeDetailScreen() {
         ) : (
           <View>
             {recentSales.map((sale, idx) => (
-              <Pressable
+              <Pressable accessibilityRole="button"
                 key={sale.id}
                 onPress={() =>
                   router.push({
@@ -611,7 +611,7 @@ export default function EmployeeDetailScreen() {
                       },
                     ]}
                   >
-                    <Receipt size={16} color={colors.primary} />
+                    <Receipt size={16} color={colors.primaryText} />
                   </View>
                   <View style={{ flex: 1, minWidth: 0 }}>
                     <View style={styles.receiptTitleRow}>
@@ -687,7 +687,7 @@ export default function EmployeeDetailScreen() {
                 <Text style={[typography.titleSm, { color: colors.foreground }]}>
                   Edit Staff Account
                 </Text>
-                <Pressable onPress={() => setEditOpen(false)} hitSlop={8}>
+                <Pressable accessibilityRole="button" accessibilityLabel="Close" onPress={() => setEditOpen(false)} hitSlop={12}>
                   <X size={20} color={colors.mutedForeground} />
                 </Pressable>
               </View>
@@ -729,7 +729,7 @@ export default function EmployeeDetailScreen() {
                   >
                     First Name *
                   </Text>
-                  <Input
+                  <Input accessibilityLabel="First Name"
                     value={firstnameInput}
                     onChangeText={setFirstnameInput}
                     autoCapitalize="words"
@@ -747,7 +747,7 @@ export default function EmployeeDetailScreen() {
                   >
                     Last Name
                   </Text>
-                  <Input
+                  <Input accessibilityLabel="Last Name"
                     value={lastnameInput}
                     onChangeText={setLastnameInput}
                     autoCapitalize="words"
@@ -764,7 +764,7 @@ export default function EmployeeDetailScreen() {
                 >
                   Email Address *
                 </Text>
-                <Input
+                <Input accessibilityLabel="Email Address"
                   value={emailInput}
                   onChangeText={setEmailInput}
                   keyboardType="email-address"
@@ -781,7 +781,7 @@ export default function EmployeeDetailScreen() {
                 >
                   Phone Number
                 </Text>
-                <Input
+                <Input accessibilityLabel="Phone Number"
                   value={phoneInput}
                   onChangeText={setPhoneInput}
                   placeholder="+233 ..."
@@ -803,7 +803,7 @@ export default function EmployeeDetailScreen() {
                     Role
                   </Text>
                   <View style={styles.rowTwoCol}>
-                    <Pressable
+                    <Pressable accessibilityRole="button" accessibilityState={{ selected: roleInput === "member" }}
                       onPress={() => setRoleInput("member")}
                       style={[
                         styles.roleBtn,
@@ -827,7 +827,7 @@ export default function EmployeeDetailScreen() {
                             fontFamily: fontFamilies.semibold,
                             color:
                               roleInput === "member"
-                                ? colors.primary
+                                ? colors.primaryText
                                 : colors.mutedForeground,
                           },
                         ]}
@@ -835,7 +835,7 @@ export default function EmployeeDetailScreen() {
                         Cashier / Member
                       </Text>
                     </Pressable>
-                    <Pressable
+                    <Pressable accessibilityRole="button" accessibilityState={{ selected: roleInput === "admin" }}
                       onPress={() => setRoleInput("admin")}
                       style={[
                         styles.roleBtn,
@@ -856,7 +856,7 @@ export default function EmployeeDetailScreen() {
                         size={14}
                         color={
                           roleInput === "admin"
-                            ? colors.primary
+                            ? colors.primaryText
                             : colors.mutedForeground
                         }
                       />
@@ -867,7 +867,7 @@ export default function EmployeeDetailScreen() {
                             fontFamily: fontFamilies.semibold,
                             color:
                               roleInput === "admin"
-                                ? colors.primary
+                                ? colors.primaryText
                                 : colors.mutedForeground,
                           },
                         ]}
@@ -888,7 +888,7 @@ export default function EmployeeDetailScreen() {
                 >
                   Reset Password (Optional)
                 </Text>
-                <Input
+                <Input accessibilityLabel="Reset Password (Optional)"
                   value={passwordInput}
                   onChangeText={setPasswordInput}
                   placeholder="Leave blank to keep current password"
@@ -1028,7 +1028,7 @@ const styles = StyleSheet.create({
   },
   roleBtn: {
     flex: 1,
-    height: 40,
+    minHeight: 44,
     borderWidth: 1,
     flexDirection: "row",
     gap: 6,

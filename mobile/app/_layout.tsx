@@ -15,7 +15,7 @@ import {
 import { ApiProvider } from "@/api/ApiProvider";
 import { AuthProvider, useAuth } from "@/api/AuthProvider";
 import { LoadingState } from "@/components/LoadingState";
-import { HeaderBackButton, ToastProvider, useToast } from "@/components/ui";
+import { ToastProvider, useToast } from "@/components/ui";
 import { ThemeProvider, useTheme } from "@/theme";
 import {
   configureForegroundNotifications,
@@ -27,6 +27,9 @@ configureForegroundNotifications();
 reportUnhandledErrors();
 
 SplashScreen.preventAutoHideAsync().catch(() => {});
+
+/** A page opened from a notification or a link gets the tabs under it, so there is a way back. */
+export const unstable_settings = { anchor: "(tabs)" };
 
 function ThemedNavigator() {
   const { theme, mode } = useTheme();
@@ -107,15 +110,7 @@ function ThemedNavigator() {
             fontSize: 17,
           },
           headerShadowVisible: false,
-          headerBackVisible: false,
-          headerLeft: () => <HeaderBackButton />,
-          unstable_headerLeftItems: () => [
-            {
-              type: "custom",
-              element: <HeaderBackButton />,
-              hidesSharedBackground: true,
-            },
-          ],
+          headerBackButtonDisplayMode: "minimal",
           contentStyle: { backgroundColor: theme.colors.background },
         }}
       >

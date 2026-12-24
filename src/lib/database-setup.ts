@@ -2,6 +2,7 @@ import "server-only";
 import db from "@/db/knex";
 import { resolveDatabasePath } from "@/db/database-url";
 import { listPendingMigrations, runMigrations } from "@/db/migrate";
+import { backUpDesktopDatabase } from "@/lib/desktop-backup";
 
 /**
  * The desktop app and a developer's machine have their own database file, so they
@@ -13,6 +14,7 @@ export async function prepareDatabase(): Promise<void> {
     process.env.NODE_ENV === "production" &&
     process.env.INVENTORYPRO_RUNTIME !== "desktop";
   if (!isServedToMany && resolveDatabasePath().startsWith("file:")) {
+    await backUpDesktopDatabase();
     await runMigrations(db);
     return;
   }

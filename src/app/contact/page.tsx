@@ -1,12 +1,5 @@
-// import { motion } from "framer-motion";
-import { Mail, Phone, MapPin } from "lucide-react";
-import {
-  Card,
-  CardContent,
-  CardDescription,
-  CardHeader,
-  CardTitle,
-} from "@/components/ui/card";
+import { Mail, Phone } from "lucide-react";
+import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Separator } from "@/components/ui/separator";
 import ContactForm from "@/components/contact/ContactForm";
 
@@ -37,35 +30,31 @@ export default function ContactPage() {
                   <Mail className="h-5 w-5 text-primary mt-0.5" />
                   <div>
                     <p className="font-medium">Email</p>
-                    <p className="text-sm text-muted-foreground">
-                      support@yourbusiness.com
-                    </p>
+                    <a
+                      href="mailto:frebbytech@gmail.com"
+                      className="text-sm text-muted-foreground hover:underline"
+                    >
+                      frebbytech@gmail.com
+                    </a>
                   </div>
                 </div>
                 <div className="flex items-start gap-3">
                   <Phone className="h-5 w-5 text-primary mt-0.5" />
                   <div>
                     <p className="font-medium">Phone</p>
-                    <p className="text-sm text-muted-foreground">
-                      +233 24 000 0000
-                    </p>
-                  </div>
-                </div>
-                <div className="flex items-start gap-3">
-                  <MapPin className="h-5 w-5 text-primary mt-0.5" />
-                  <div>
-                    <p className="font-medium">Office</p>
-                    <p className="text-sm text-muted-foreground">
-                      123 Main Street
-                      <br />
-                      Accra, Ghana
-                    </p>
+                    <a
+                      href="tel:+233543772591"
+                      className="text-sm text-muted-foreground hover:underline"
+                    >
+                      +233 543 772 591
+                    </a>
                   </div>
                 </div>
               </div>
               <div className="bg-muted/30 p-4 rounded-lg">
                 <p className="text-sm text-muted-foreground">
-                  <strong>Response time:</strong> Usually within 24 hours.
+                  To have your account or your shop deleted, write “Delete my account” as the
+                  subject, with the name of the shop and your username.
                 </p>
               </div>
             </div>

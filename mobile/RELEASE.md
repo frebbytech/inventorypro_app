@@ -14,13 +14,20 @@
   Running `eas init` populates `expo.extra.eas.projectId` inside `mobile/app.json`, enabling remote Expo Push Tokens and EAS Updates. You can also supply `EXPO_PUBLIC_EAS_PROJECT_ID` at build time as an environment fallback.
 
 ## 2. Store Assets & Verification Checks
-Store branding assets live in `mobile/assets/` (`icon.png`, `adaptive-icon.png`, `splash-icon.png`, `notification-icon.png`, and `favicon.png`) and are wired into `mobile/app.json` alongside `expo-dev-client`, `expo-updates`, `expo-splash-screen`, `react-native-tcp-socket`, and `react-native-bluetooth-classic`.
+Store branding assets live in `mobile/assets/` (`icon.png`, `adaptive-icon.png`, `splash-icon.png`, `notification-icon.png`, and `favicon.png`) and are wired into `mobile/app.json` alongside `expo-updates`, `expo-splash-screen`, `react-native-tcp-socket`, and `react-native-bluetooth-classic`.
 
 ```bash
 npm --prefix mobile run typecheck
 npm --prefix mobile run config:check
 npm --prefix mobile run deps:check
 ```
+
+Before each build, `npm run test:phone` in the main folder runs the app in a browser against a
+real server: sign-in, a sale, and a sale made offline that uploads later. The texts and answers
+for the app stores are in [store/LISTING.md](store/LISTING.md).
+
+`mobile/app.config.ts` adds the developer menu (`expo-dev-client`) only to development builds, and
+stops preview and production builds that have no https server address.
 
 ## 3. Build Profiles (`mobile/eas.json`) & OTA Updates
 - **Development (`development`)**: Expo dev client APK/simulator build with full native hardware access (camera barcode scanner, ESC/POS LAN/Bluetooth sockets, haptics, local + remote notifications).

@@ -39,7 +39,7 @@ import { LowStockToast } from "@/components/LowStockToast";
 import { ProductCard } from "@/components/ProductCard";
 import { Button, Card, Input, SegmentedTabs, useToast } from "@/components/ui";
 import { useHidBarcodeScanner } from "@/hooks/useHidBarcodeScanner";
-import { useTheme } from "@/theme";
+import { getContrastingForeground, useTheme } from "@/theme";
 import {
   LOW_STOCK_THRESHOLD,
   type ProductItem,
@@ -434,9 +434,9 @@ export default function InventoryScreen() {
               leftIcon={<Search size={18} color={colors.mutedForeground} />}
               rightSlot={
                 query.length > 0 ? (
-                  <Pressable
+                  <Pressable accessibilityRole="button"
                     onPress={() => setQuery("")}
-                    hitSlop={8}
+                    hitSlop={14}
                     accessibilityLabel="Clear search"
                   >
                     <X size={16} color={colors.mutedForeground} />
@@ -462,7 +462,7 @@ export default function InventoryScreen() {
           />
           <Button
             title="Add"
-            leftIcon={<Plus size={16} color="#FFFFFF" />}
+            leftIcon={<Plus size={16} color={colors.primaryForeground} />}
             onPress={() => router.push("/product/new")}
           />
           {/* <Button
@@ -526,7 +526,7 @@ export default function InventoryScreen() {
             },
           ]}
         >
-          <Pressable
+          <Pressable accessibilityRole="button"
             onPress={() => {
               if (counts.flagged > 0) {
                 if (stockStatus === "low_stock" || stockStatus === "out_of_stock") {
@@ -559,7 +559,7 @@ export default function InventoryScreen() {
           </Pressable>
 
           {counts.flagged > 0 ? (
-            <Pressable
+            <Pressable accessibilityRole="button"
               onPress={() => {
                 if (
                   stockStatus === "low_stock" ||
@@ -593,7 +593,7 @@ export default function InventoryScreen() {
                     color:
                       stockStatus === "low_stock" ||
                       stockStatus === "out_of_stock"
-                        ? "#FFFFFF"
+                        ? getContrastingForeground(colors.warning)
                         : colors.warningText,
                   },
                 ]}
@@ -607,7 +607,7 @@ export default function InventoryScreen() {
             </Pressable>
           ) : null}
 
-          <Pressable
+          <Pressable accessibilityRole="button" accessibilityState={{ selected: Boolean(showThresholdConfig) }}
             onPress={() => setShowThresholdConfig((v) => !v)}
             accessibilityLabel="Configure low stock threshold"
             style={({ pressed }) => [
@@ -629,7 +629,7 @@ export default function InventoryScreen() {
             <SlidersHorizontal
               size={12}
               color={
-                showThresholdConfig ? colors.primary : colors.mutedForeground
+                showThresholdConfig ? colors.primaryText : colors.mutedForeground
               }
             />
             <Text
@@ -638,7 +638,7 @@ export default function InventoryScreen() {
                 typography.tabular,
                 {
                   color: showThresholdConfig
-                    ? colors.primary
+                    ? colors.primaryText
                     : colors.foreground,
                 },
               ]}
@@ -671,9 +671,9 @@ export default function InventoryScreen() {
                     Highlights and filters items with stock below this count
                   </Text>
                 </View>
-                <Pressable
+                <Pressable accessibilityRole="button"
                   onPress={() => setShowThresholdConfig(false)}
-                  hitSlop={8}
+                  hitSlop={14}
                   accessibilityLabel="Close threshold settings"
                 >
                   <X size={16} color={colors.mutedForeground} />
@@ -718,7 +718,7 @@ export default function InventoryScreen() {
                   title="Apply"
                   size="sm"
                   loading={savingThreshold}
-                  leftIcon={<Check size={14} color="#FFFFFF" />}
+                  leftIcon={<Check size={14} color={colors.primaryForeground} />}
                   onPress={handleApplyInputThreshold}
                 />
               </View>
@@ -727,7 +727,7 @@ export default function InventoryScreen() {
                 {THRESHOLD_PRESETS.map((preset) => {
                   const active = threshold === preset;
                   return (
-                    <Pressable
+                    <Pressable accessibilityRole="button" accessibilityState={{ selected: active }}
                       key={preset}
                       onPress={() => void applyNewThreshold(preset)}
                       style={({ pressed }) => [
@@ -753,7 +753,7 @@ export default function InventoryScreen() {
                               ? fontFamilies.semibold
                               : fontFamilies.medium,
                             color: active
-                              ? colors.primary
+                              ? colors.primaryText
                               : colors.mutedForeground,
                           },
                         ]}
@@ -805,7 +805,7 @@ export default function InventoryScreen() {
                     ? fontFamilies.semibold
                     : fontFamilies.medium,
                   color: allCategoriesActive
-                    ? colors.primary
+                    ? colors.primaryText
                     : colors.mutedForeground,
                 },
               ]}
@@ -847,7 +847,7 @@ export default function InventoryScreen() {
                         fontFamily: active
                           ? fontFamilies.semibold
                           : fontFamilies.medium,
-                        color: active ? colors.primary : colors.mutedForeground,
+                        color: active ? colors.primaryText : colors.mutedForeground,
                       },
                     ]}
                   >
@@ -968,6 +968,7 @@ const styles = StyleSheet.create({
     borderWidth: 1,
   },
   thresholdSummaryPress: {
+    minHeight: 44,
     flex: 1,
     flexDirection: "row",
     alignItems: "center",
@@ -975,9 +976,12 @@ const styles = StyleSheet.create({
     minWidth: 0,
   },
   quickFilterPill: {
+    minHeight: 44,
+    justifyContent: "center",
     borderWidth: 1,
   },
   configToggleBtn: {
+    minHeight: 44,
     flexDirection: "row",
     alignItems: "center",
     gap: 5,
@@ -1000,6 +1004,8 @@ const styles = StyleSheet.create({
     gap: 8,
   },
   presetChip: {
+    minHeight: 44,
+    justifyContent: "center",
     borderWidth: 1,
   },
   categoryFilterBar: {
@@ -1007,6 +1013,8 @@ const styles = StyleSheet.create({
     alignItems: "center",
   },
   catChip: {
+    minHeight: 44,
+    justifyContent: "center",
     borderWidth: 1,
   },
   catalogToolsRow: {

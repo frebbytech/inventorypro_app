@@ -1,0 +1,32 @@
+name: Windows installer
+description: Builds the installer, installs it as a shop would, and runs the first-day test on the installed app.
+
+runs:
+  using: composite
+  steps:
+    - name: Set up Node.js
+      uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+      with:
+        node-version: "22"
+        cache: "npm"
+
+    - name: Install dependencies
+      shell: bash
+      run: npm ci
+
+    - name: Build the installer
+      shell: bash
+      run: npm run package
+
+    - name: Install it
+      shell: pwsh
+      run: |
+        $setup = Get-ChildItem dist/InventoryPro-Setup-*.exe | Select-Object -First 1
+        Start-Process $setup.FullName -ArgumentList "/S" -Wait
+        $app = Get-ChildItem "$env:LOCALAPPDATA\Programs" -Recurse -Filter InventoryPro.exe | Select-Object -First 1
+        if (-not $app) { throw "The installer did not install the app." }
+        "DESKTOP_APP=$($app.FullName)" >> $env:GITHUB_ENV
+
+    - name: "Set up a store, sell, refund and restart in the installed app"
+      shell: bash
+      run: npm run test:desktop -- --trace off

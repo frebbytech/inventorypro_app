@@ -20,6 +20,8 @@ export interface ColorTokens {
   popover: string;
   popoverForeground: string;
   primary: string;
+  /** The accent as text or icon on the page, always readable there. */
+  primaryText: string;
   primaryHover: string;
   primaryForeground: string;
   primaryTint: string;
@@ -71,14 +73,15 @@ export const lightColors: ColorTokens = {
   cardForeground: "#0F172A", // hsl(222.2, 47.4%, 11.2%)
   popover: "#FFFFFF",
   popoverForeground: "#0F172A",
-  primary: "#3B82F6", // hsl(217.2, 91.2%, 59.8%)
-  primaryHover: "#2563EB",
+  primary: "#2563EB",
+  primaryText: "#2563EB",
+  primaryHover: "#1D4ED8",
   primaryForeground: "#FFFFFF",
-  primaryTint: "rgba(59, 130, 246, 0.10)",
+  primaryTint: "rgba(37, 99, 235, 0.08)",
   secondary: "#E2E8F0", // hsl(214.3, 31.8%, 91.4%)
   secondaryForeground: "#0F172A",
   muted: "#F1F5F9", // hsl(210, 40%, 96.1%)
-  mutedForeground: "#64748B", // hsl(215.4, 16.3%, 46.9%)
+  mutedForeground: "#56657A",
   accent: "#F1F5F9",
   accentForeground: "#0F172A",
   destructive: "#DC2626", // hsl(0, 72.2%, 50.6%)
@@ -86,23 +89,23 @@ export const lightColors: ColorTokens = {
   destructiveTint: "rgba(220, 38, 38, 0.10)",
   border: "#D7E2EA", // hsl(214.3, 31.8%, 88%)
   input: "#D7E2EA",
-  ring: "#3B82F6",
+  ring: "#2563EB",
   success: "#219653",
-  successText: "#059669",
+  successText: "#047857",
   successTint: "rgba(16, 185, 129, 0.12)",
   successBorder: "rgba(16, 185, 129, 0.30)",
   warning: "#FFA70B",
-  warningText: "#D97706",
+  warningText: "#92400E",
   warningTint: "rgba(245, 158, 11, 0.14)",
   warningBorder: "rgba(245, 158, 11, 0.35)",
   danger: "#D34053",
-  dangerText: "#E11D48",
+  dangerText: "#BE123C",
   dangerTint: "rgba(244, 63, 94, 0.12)",
   dangerBorder: "rgba(244, 63, 94, 0.30)",
   tabBarBackground: "#FFFFFF",
   tabBarBorder: "#D7E2EA",
-  tabBarActive: "#3B82F6",
-  tabBarInactive: "#64748B",
+  tabBarActive: "#2563EB",
+  tabBarInactive: "#56657A",
   headerBackground: "#FFFFFF",
   demoBannerBg: "rgba(59, 130, 246, 0.08)",
   demoBannerBorder: "rgba(59, 130, 246, 0.28)",
@@ -120,8 +123,9 @@ export const darkColors: ColorTokens = {
   popover: "#0A101D",
   popoverForeground: "#F8FAFC",
   primary: "#3B82F6", // hsl(217.2, 91.2%, 59.8%)
+  primaryText: "#60A5FA",
   primaryHover: "#60A5FA",
-  primaryForeground: "#FFFFFF",
+  primaryForeground: "#020617",
   primaryTint: "rgba(59, 130, 246, 0.18)",
   secondary: "#1E293B", // hsl(217.2, 32.6%, 17.5%)
   secondaryForeground: "#F8FAFC",
@@ -149,7 +153,7 @@ export const darkColors: ColorTokens = {
   dangerBorder: "rgba(251, 113, 133, 0.30)",
   tabBarBackground: "#0A101D",
   tabBarBorder: "#1E293B",
-  tabBarActive: "#3B82F6",
+  tabBarActive: "#60A5FA",
   tabBarInactive: "#94A3B8",
   headerBackground: "#0A101D",
   demoBannerBg: "rgba(59, 130, 246, 0.15)",
@@ -326,11 +330,38 @@ function adjustHexBrightness(hex: string, factor: number): string {
   return `#${[r, g, b].map((c) => c.toString(16).padStart(2, "0")).join("").toUpperCase()}`;
 }
 
-function getContrastingForeground(hex: string): string {
-  const rgb = hexToRgb(hex);
-  if (!rgb) return "#FFFFFF";
-  const luminance = (0.299 * rgb.r + 0.587 * rgb.g + 0.114 * rgb.b) / 255;
-  return luminance > 0.68 ? "#0F172A" : "#FFFFFF";
+const DARK_FOREGROUND = "#020617";
+
+function luminance(hex: string): number {
+  const rgb = hexToRgb(hex) ?? { r: 0, g: 0, b: 0 };
+  const channel = (value: number) => {
+    const c = value / 255;
+    return c <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4;
+  };
+  return 0.2126 * channel(rgb.r) + 0.7152 * channel(rgb.g) + 0.0722 * channel(rgb.b);
+}
+
+/** Contrast ratio of WCAG. Text needs 4.5 or more. */
+export function contrastRatio(a: string, b: string): number {
+  const [light, dark] = [luminance(a), luminance(b)].sort((x, y) => y - x);
+  return (light + 0.05) / (dark + 0.05);
+}
+
+/** White or near-black, whichever is easier to read on this colour. */
+export function getContrastingForeground(hex: string): string {
+  return contrastRatio(hex, "#FFFFFF") >= contrastRatio(hex, DARK_FOREGROUND)
+    ? "#FFFFFF"
+    : DARK_FOREGROUND;
+}
+
+/** The accent, made darker or lighter until it can be read on the page and on its own tint. */
+function readableAccent(accent: string, mode: ThemeMode): string {
+  const page = mode === "dark" ? "#1E293B" : "#E9EDF5";
+  let color = accent;
+  for (let i = 0; i < 40 && contrastRatio(color, page) < 4.5; i++) {
+    color = adjustHexBrightness(color, mode === "dark" ? 1.08 : 0.93);
+  }
+  return color;
 }
 
 export function createTheme(
@@ -346,6 +377,7 @@ export function createTheme(
     : {
         ...base,
         primary: normalizedAccent,
+        primaryText: readableAccent(normalizedAccent, mode),
         primaryHover:
           mode === "dark"
             ? adjustHexBrightness(normalizedAccent, 1.18)
@@ -353,7 +385,7 @@ export function createTheme(
         primaryForeground: getContrastingForeground(normalizedAccent),
         primaryTint: hexToRgba(normalizedAccent, mode === "dark" ? 0.18 : 0.1),
         ring: normalizedAccent,
-        tabBarActive: normalizedAccent,
+        tabBarActive: readableAccent(normalizedAccent, mode),
         demoBannerBg: hexToRgba(normalizedAccent, mode === "dark" ? 0.15 : 0.08),
         demoBannerBorder: hexToRgba(normalizedAccent, mode === "dark" ? 0.35 : 0.28),
         demoBannerText:

@@ -35,7 +35,7 @@ export function SegmentedTabs<T extends string>({
           !scrollable && styles.flexTrigger,
           {
             borderRadius: radii.lg,
-            paddingHorizontal: spacing.base,
+            paddingHorizontal: scrollable ? spacing.base : spacing.xs,
             paddingVertical: spacing.sm + 1,
             backgroundColor: active ? colors.primary : "transparent",
             opacity: pressed ? 0.85 : active ? 1 : 0.85,
@@ -45,13 +45,15 @@ export function SegmentedTabs<T extends string>({
       >
         {opt.icon ? opt.icon(active) : null}
         <Text
-          numberOfLines={1}
+          numberOfLines={scrollable ? 1 : 2}
           style={[
             typography.caption,
             {
               fontFamily: fontFamilies.semibold,
               color: active ? colors.primaryForeground : colors.mutedForeground,
               letterSpacing: 0.2,
+              textAlign: "center",
+              flexShrink: 1,
             },
           ]}
         >
@@ -120,6 +122,7 @@ const styles = StyleSheet.create({
     gap: 4,
   },
   trigger: {
+    minHeight: 44,
     flexDirection: "row",
     alignItems: "center",
     justifyContent: "center",

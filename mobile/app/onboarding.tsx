@@ -174,7 +174,7 @@ export default function OnboardingScreen() {
           <Pressable
             onPress={() => void handleFinish()}
             disabled={finishing}
-            hitSlop={8}
+            hitSlop={14}
             accessibilityRole="button"
             accessibilityLabel="Skip onboarding"
             style={({ pressed }) => [
@@ -318,7 +318,7 @@ export default function OnboardingScreen() {
                 style={[
                   typography.micro,
                   {
-                    color: colors.primary,
+                    color: colors.primaryText,
                     fontFamily: fontFamilies.bold,
                     letterSpacing: 0.8,
                   },
@@ -358,10 +358,10 @@ export default function OnboardingScreen() {
           {ONBOARDING_STEPS.map((step, idx) => {
             const active = idx === stepIndex;
             return (
-              <Pressable
+              <Pressable accessibilityState={{ selected: active }}
                 key={step.id}
                 onPress={() => goToStep(idx)}
-                hitSlop={8}
+                hitSlop={14}
                 accessibilityRole="button"
                 accessibilityLabel={`Go to step ${idx + 1}`}
                 style={[
@@ -423,6 +423,8 @@ const styles = StyleSheet.create({
     justifyContent: "space-between",
   },
   skipBtn: {
+    minHeight: 44,
+    justifyContent: "center",
     paddingHorizontal: 8,
     paddingVertical: 6,
   },

@@ -286,14 +286,14 @@ export function SalesBarcodeScannerModal({
             <Button
               title="Allow Camera Access"
               size="sm"
-              leftIcon={<Camera size={15} color="#FFFFFF" />}
+              leftIcon={<Camera size={15} color={colors.primaryForeground} />}
               onPress={() => void requestPermission()}
             />
           ) : (
             <Button
               title="Open App Settings"
               size="sm"
-              leftIcon={<Settings size={15} color="#FFFFFF" />}
+              leftIcon={<Settings size={15} color={colors.primaryForeground} />}
               onPress={() => void Linking.openSettings()}
             />
           )}
@@ -347,7 +347,7 @@ export function SalesBarcodeScannerModal({
         </View>
 
         <View style={styles.cameraToolbar}>
-          <Pressable
+          <Pressable accessibilityRole="button" accessibilityState={{ selected: Boolean(torchOn) }}
             onPress={() => {
               void hapticLight();
               setTorchOn((v) => !v);
@@ -405,13 +405,13 @@ export function SalesBarcodeScannerModal({
           ]}
         >
           <View style={styles.rowCenter}>
-            <ScanBarcode size={18} color={colors.primary} />
+            <ScanBarcode size={18} color={colors.primaryText} />
             <Text style={[typography.titleSm, { color: colors.foreground }]}>
               Scan to Add
             </Text>
           </View>
 
-          <Pressable
+          <Pressable accessibilityRole="button"
             onPress={handleClose}
             hitSlop={8}
             accessibilityLabel="Close barcode scanner"
@@ -538,7 +538,7 @@ export function SalesBarcodeScannerModal({
                     {feedback.product && feedback.product.active ? (
                       <View style={styles.stepperRow}>
                         {feedbackProductQty > 0 ? (
-                          <Pressable
+                          <Pressable accessibilityLabel={`Remove one ${feedback.product.name}`} accessibilityRole="button"
                             onPress={() => {
                               void hapticLight();
                               onDecrementProduct(feedback.product!.id);
@@ -565,7 +565,7 @@ export function SalesBarcodeScannerModal({
                             typography.bodySemibold,
                             typography.tabular,
                             {
-                              color: colors.primary,
+                              color: colors.primaryText,
                               minWidth: 22,
                               textAlign: "center",
                             },
@@ -574,7 +574,7 @@ export function SalesBarcodeScannerModal({
                           ×{feedbackProductQty}
                         </Text>
 
-                        <Pressable
+                        <Pressable accessibilityLabel={`Add one ${feedback.product.name}`} accessibilityRole="button"
                           onPress={() => {
                             const res = onAddProduct(feedback.product!);
                             if (!res.ok) {
@@ -609,7 +609,7 @@ export function SalesBarcodeScannerModal({
                             },
                           ]}
                         >
-                          <Plus size={13} color={colors.primary} />
+                          <Plus size={13} color={colors.primaryText} />
                         </Pressable>
                       </View>
                     ) : null}
@@ -723,8 +723,8 @@ const styles = StyleSheet.create({
     gap: 8,
   },
   closeBtn: {
-    width: 34,
-    height: 34,
+    width: 44,
+    height: 44,
     borderWidth: 1,
     alignItems: "center",
     justifyContent: "center",
@@ -780,6 +780,7 @@ const styles = StyleSheet.create({
     justifyContent: "flex-start",
   },
   overlayBtn: {
+    minHeight: 44,
     flexDirection: "row",
     alignItems: "center",
     gap: 6,
@@ -808,8 +809,8 @@ const styles = StyleSheet.create({
     gap: 6,
   },
   stepBtn: {
-    width: 28,
-    height: 28,
+    width: 44,
+    height: 44,
     borderWidth: 1,
     alignItems: "center",
     justifyContent: "center",

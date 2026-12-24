@@ -1,15 +1,22 @@
 {
   "compilerOptions": {
     "target": "ES2022",
-    "module": "CommonJS",
-    "lib": ["ES2022"],
-    "outDir": "dist-electron",
-    "rootDir": "electron",
+    "module": "esnext",
+    "moduleResolution": "bundler",
+    "lib": [
+      "ES2022",
+      "DOM"
+    ],
+    "types": [
+      "node"
+    ],
     "strict": true,
     "esModuleInterop": true,
     "skipLibCheck": true,
-    "resolveJsonModule": true,
-    "sourceMap": false
+    "noEmit": true
   },
-  "include": ["electron/**/*.ts", "electron/migrations/*.ts", "shared/**/*"]
+  "include": [
+    "electron/**/*.ts",
+    "global.d.ts"
+  ]
 }
