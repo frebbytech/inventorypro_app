@@ -11,6 +11,10 @@ import { navItems, userNavItems } from "@/constants/data";
 // import { SessionTimeoutWarning } from "@/components/auth/SessionTimeoutWarning";
 import { RealtimeSyncProvider } from "@/providers/RealtimeSyncProvider";
 
+// Every page in here depends on who is signed in, so the build must not try to
+// render them ahead of time. When it does, the page data loaders log false errors.
+export const dynamic = "force-dynamic";
+
 async function AppLayout({
   children,
 }: Readonly<{
